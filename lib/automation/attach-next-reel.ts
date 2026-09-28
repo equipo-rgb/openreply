@@ -102,7 +102,7 @@ export async function attachPendingNextReels(): Promise<AttachNextReelResult> {
           (c) => `• ${c.name} (@${c.cuenta}), ${c.horas} h esperando un reel que no llegó`
         );
         const aviso = await avisarASlack(
-          `Campañas de DM caducadas sin engancharse a ningún reel:\n${lineas.join("\n")}\n\nEstán apagadas. Si el reel se va a publicar igualmente, hay que crear la campaña otra vez.`
+          `Campañas de DM caducadas sin engancharse a ningún reel:\n${lineas.join("\n")}\n\nSe apagan ahora mismo. Si el reel se va a publicar igualmente, hay que crear la campaña otra vez.`
         );
         if (!aviso.enviado) {
           console.error("[attach-next-reel] no se pudo avisar de las caducadas:", aviso.motivo);
