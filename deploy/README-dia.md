@@ -2,7 +2,7 @@
 
 Fork de diwenne/openreply fijado al commit 15ba231 (auditado 2026-09-08).
 
-Estado de upstream a 2026-09-28: `5760181`, 18 commits por delante de `15ba231`
+Estado de upstream a 2026-09-28: `5760181`, 19 commits por delante de `15ba231`
 (118 ficheros, +7390/-1688). El grueso es la abstracción de proveedores
 Instagram/Zernio (`lib/instagram/provider`) más una traducción al chino
 tradicional: un merge completo es un proyecto aparte. Recogidos aquí por
