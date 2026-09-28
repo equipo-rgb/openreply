@@ -8,6 +8,7 @@ import { generateTrackedLinkSlug } from "@/lib/tracking/server";
 import { buildTrackedUrl } from "@/lib/tracking/message";
 import { generateReportShareSlug } from "@/lib/reports/share";
 import { findMediaByPermalink } from "@/lib/external/resolve-post";
+import { motivoPendienteDuplicada } from "@/lib/automation/asignar-reel";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -41,6 +42,9 @@ const bodySchema = z.object({
   followUpDelayMinutes: z.number().int().min(0).max(1440).optional(),
   dmTriggerEnabled: z.boolean().optional().default(false),
   publicReplyMessages: z.array(z.string().max(1000)).max(10).optional().default([]),
+  // Las campañas pendientes se crean de una en una por cuenta: ver la fuga 1
+  // del diseño del reel espejo. Este flag es la salida de emergencia.
+  permitirVariasPendientes: z.boolean().optional().default(false),
 });
 
 /**
@@ -232,6 +236,19 @@ export async function POST(request: NextRequest) {
   let postId: string | null = null;
   let postUrl: string | null = null;
   const pendingNextReel = !data.postUrl;
+  if (pendingNextReel && !data.permitirVariasPendientes) {
+    const pendientes = await prisma.automation.findMany({
+      where: { instagramAccountId: account.id, pendingNextReel: true },
+      select: { id: true, name: true },
+    });
+    const motivo = motivoPendienteDuplicada({ cuenta: account.username, pendientes });
+    if (motivo) {
+      return NextResponse.json(
+        { success: false, error: motivo, details: { pendientes } },
+        { status: 409 }
+      );
+    }
+  }
   if (data.postUrl) {
     const media = await getUserMedia(decryptToken(account.accessToken), 50);
     const found = findMediaByPermalink(media, data.postUrl);

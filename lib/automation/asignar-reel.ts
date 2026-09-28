@@ -95,3 +95,22 @@ export function repartirReeles({
 
   return { asignaciones, caducadas };
 }
+
+/**
+ * Explica por qué NO se puede crear otra campaña pendiente en esta cuenta.
+ *
+ * Segunda capa de la fuga 1, en la entrada: aunque el cron ya reparte sin
+ * repetir, dos campañas esperando en la misma cuenta siguen siendo una
+ * adivinanza sobre cuál va con cuál reel. Mejor no llegar ahí.
+ */
+export function motivoPendienteDuplicada({
+  cuenta,
+  pendientes,
+}: {
+  cuenta: string;
+  pendientes: { id: string; name: string }[];
+}): string | null {
+  if (pendientes.length === 0) return null;
+  const nombres = pendientes.map((p) => `"${p.name}"`).join(", ");
+  return `La cuenta @${cuenta} ya tiene ${pendientes.length} campaña(s) esperando su próximo reel (${nombres}). Publica ese reel antes de crear otra, o manda permitirVariasPendientes: true si de verdad quieres dos.`;
+}

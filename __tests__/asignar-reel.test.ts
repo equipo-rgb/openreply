@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { repartirReeles } from "@/lib/automation/asignar-reel";
+import { repartirReeles, motivoPendienteDuplicada } from "@/lib/automation/asignar-reel";
 import type { InstagramMedia } from "@/lib/meta/client";
 
 function reel(id: string, timestamp: string): InstagramMedia {
@@ -152,5 +152,20 @@ describe("repartirReeles", () => {
     expect(asignaciones).toEqual([
       { automationId: "c1", postId: "r1", postUrl: "https://instagram.com/reel/r1" },
     ]);
+  });
+});
+
+describe("motivoPendienteDuplicada", () => {
+  it("no dice nada cuando la cuenta no tiene pendientes", () => {
+    expect(motivoPendienteDuplicada({ cuenta: "soymartintoledo", pendientes: [] })).toBeNull();
+  });
+
+  it("nombra la campaña que ya está esperando", () => {
+    const motivo = motivoPendienteDuplicada({
+      cuenta: "soymartintoledo",
+      pendientes: [{ id: "c1", name: "Reel skills" }],
+    });
+    expect(motivo).toContain("Reel skills");
+    expect(motivo).toContain("soymartintoledo");
   });
 });
