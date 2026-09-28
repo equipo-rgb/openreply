@@ -38,6 +38,13 @@ function esReel(media: InstagramMedia): boolean {
  *    su reel no llegó a publicarse y engancharla al siguiente que suba
  *    significa contestar con la palabra clave equivocada.
  *
+ * Qué cuenta como caducada: se compara el tiempo transcurrido en milisegundos
+ * contra `caducidadHoras * 3.600.000`, no las horas ya redondeadas hacia abajo.
+ * Así una campaña con, por ejemplo, 48 h 59 m caduca con `caducidadHoras = 48`
+ * en vez de colarse por el redondeo. Las `horas` que viajan en el objeto
+ * `Caducada` sí van redondeadas hacia abajo: es solo el número que se muestra
+ * en el aviso de Slack.
+ *
  * Pura a propósito: aquí vive la decisión, y el acceso a la base y a Instagram
  * se queda fuera, que es como se testea el resto del repo.
  */
@@ -65,8 +72,9 @@ export function repartirReeles({
   const caducadas: Caducada[] = [];
 
   for (const campana of porFecha) {
-    const horas = Math.floor((ahora.getTime() - campana.createdAt.getTime()) / 3_600_000);
-    if (horas > caducidadHoras) {
+    const transcurridoMs = ahora.getTime() - campana.createdAt.getTime();
+    const horas = Math.floor(transcurridoMs / 3_600_000);
+    if (transcurridoMs > caducidadHoras * 3_600_000) {
       caducadas.push({ automationId: campana.id, name: campana.name, cuenta: campana.cuenta, horas });
       continue;
     }
