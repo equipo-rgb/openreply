@@ -192,6 +192,11 @@ export async function GET(request: NextRequest) {
         activa: a.isActive,
         triggerDm: a.dmTriggerEnabled,
         creada: a.createdAt.toISOString(),
+        // Si la campaña todavía espera su reel espejo (Momento 3 del reel
+        // espejo). Sin esto, el subcomando `pendientes` del script no puede
+        // marcar cuáles esperan, aunque su nombre lo prometa.
+        pendiente: a.pendingNextReel,
+        postId: a.postId,
         enviados: conteo.get(a.id)?.enviados ?? 0,
         fallidos: conteo.get(a.id)?.fallidos ?? 0,
         clics: a._count.linkClicks,

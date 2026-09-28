@@ -71,6 +71,7 @@ export async function attachPendingNextReels(): Promise<AttachNextReelResult> {
         createdAt: a.createdAt,
         name: a.name,
         cuenta: account.username,
+        keywords: a.keywords,
       }));
 
       const { asignaciones, caducadas: caducadasCuenta } = repartirReeles({

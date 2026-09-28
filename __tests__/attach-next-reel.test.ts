@@ -45,23 +45,35 @@ function cuenta(id: string, username: string) {
   return { id, username, accessToken: `token_${id}` };
 }
 
-function campanaViva(id: string, cuentaId: string, cuentaObj: ReturnType<typeof cuenta>) {
+function campanaViva(
+  id: string,
+  cuentaId: string,
+  cuentaObj: ReturnType<typeof cuenta>,
+  keywords: string[] = ["palabra"]
+) {
   return {
     id,
     name: `campana_${id}`,
     createdAt: new Date("2026-09-28T11:00:00.000Z"),
     instagramAccountId: cuentaId,
     instagramAccount: cuentaObj,
+    keywords,
   };
 }
 
-function campanaCaducada(id: string, cuentaId: string, cuentaObj: ReturnType<typeof cuenta>) {
+function campanaCaducada(
+  id: string,
+  cuentaId: string,
+  cuentaObj: ReturnType<typeof cuenta>,
+  keywords: string[] = ["palabra"]
+) {
   return {
     id,
     name: `campana_${id}`,
     createdAt: CADUCADA_CREATED_AT,
     instagramAccountId: cuentaId,
     instagramAccount: cuentaObj,
+    keywords,
   };
 }
 
@@ -90,7 +102,10 @@ describe("attachPendingNextReels", () => {
     mockPrisma.automation.findMany.mockImplementation(async (args: FindManyArgs = {}) => {
       // Primera llamada: campañas pendientes (findMany con pendingNextReel).
       if (args?.where?.pendingNextReel === true) {
-        return [campanaViva("camp_A1", "acc_A", cuentaA), campanaViva("camp_B1", "acc_B", cuentaB)];
+        return [
+          campanaViva("camp_A1", "acc_A", cuentaA, ["palabra"]),
+          campanaViva("camp_B1", "acc_B", cuentaB, ["palabra"]),
+        ];
       }
       // Llamadas siguientes: reeles ocupados por cuenta. Ninguno ocupado.
       return [];
@@ -103,6 +118,7 @@ describe("attachPendingNextReels", () => {
         media_product_type: "REELS",
         timestamp: "2026-09-28T11:30:00.000Z",
         permalink: "https://instagram.com/reel/1",
+        caption: "Comenta PALABRA y te mando el link",
       },
     ]);
 

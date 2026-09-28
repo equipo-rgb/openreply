@@ -1,10 +1,12 @@
 import type { InstagramMedia } from "@/lib/meta/client";
+import { matchKeywords } from "@/lib/utils/keyword-matcher";
 
 export type CampanaPendiente = {
   id: string;
   createdAt: Date;
   name: string;
   cuenta: string;
+  keywords: string[];
 };
 
 export type Asignacion = {
@@ -25,10 +27,24 @@ function esReel(media: InstagramMedia): boolean {
 }
 
 /**
+ * Si el caption del reel lleva alguna de las palabras clave de la campaña.
+ *
+ * Reutiliza `matchKeywords` (lib/utils/keyword-matcher.ts) tal cual: ya hace
+ * palabra completa, ignora mayúsculas y pliega acentos en los dos lados de la
+ * comparación, que es justo lo que pide esta preferencia. Un caption ausente
+ * (puede venir vacío desde la Graph API) nunca cuenta como coincidencia.
+ */
+function captionTienePalabraClave(caption: string | undefined, keywords: string[]): boolean {
+  if (!caption) return false;
+  if (keywords.length === 0) return false;
+  return matchKeywords(caption, keywords, true).matched;
+}
+
+/**
  * Reparte los reeles publicados entre las campañas que esperan uno.
  *
- * Tres reglas que el bucle original no tenía, y que son las fugas 1 y 3 del
- * diseño del reel espejo:
+ * Cuatro reglas que el bucle original no tenía, y que son las fugas 1, 2 y 3
+ * del diseño del reel espejo:
  *
  * 1. Un reel se asigna UNA vez. Sin esto, dos campañas pendientes de la misma
  *    cuenta se enganchan al mismo reel y el siguiente se queda sin campaña.
@@ -37,6 +53,13 @@ function esReel(media: InstagramMedia): boolean {
  * 3. Una campaña que lleva más de `caducidadHoras` esperando no se engancha:
  *    su reel no llegó a publicarse y engancharla al siguiente que suba
  *    significa contestar con la palabra clave equivocada.
+ * 4. Entre los candidatos libres y posteriores a `createdAt`, se prefiere el
+ *    que tenga alguna palabra clave de la campaña en su caption (fuga 2): la
+ *    mezcla semanal mete 2-3 reels de valor entre la creación de la campaña y
+ *    su reel espejo, y el más antiguo posterior ya no es fiable. El CTA del
+ *    reel espejo siempre dice la palabra clave en el caption, así que si
+ *    ningún candidato la lleva, la campaña sigue esperando en vez de coger el
+ *    primero que pille: engancharse al reel equivocado es peor que esperar.
  *
  * Qué cuenta como caducada: se compara el tiempo transcurrido en milisegundos
  * contra `caducidadHoras * 3.600.000`, no las horas ya redondeadas hacia abajo.
@@ -81,7 +104,9 @@ export function repartirReeles({
 
     const reel = candidatos.find(
       (candidato) =>
-        !ocupados.has(candidato.id) && new Date(candidato.timestamp) > campana.createdAt
+        !ocupados.has(candidato.id) &&
+        new Date(candidato.timestamp) > campana.createdAt &&
+        captionTienePalabraClave(candidato.caption, campana.keywords)
     );
     if (!reel) continue;
 
