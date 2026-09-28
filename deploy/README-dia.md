@@ -1,6 +1,23 @@
 # OpenReply en D-IA
 
 Fork de diwenne/openreply fijado al commit 15ba231 (auditado 2026-09-08).
+
+Estado de upstream a 2026-09-28: `5760181`, 18 commits por delante de `15ba231`
+(118 ficheros, +7390/-1688). El grueso es la abstracción de proveedores
+Instagram/Zernio (`lib/instagram/provider`) más una traducción al chino
+tradicional: un merge completo es un proyecto aparte. Recogidos aquí por
+cherry-pick: `9b06fd7` (el hueco de DM reservado se devuelve cuando el envío
+falla, si no el límite por hora se agota con envíos que nunca salieron) y
+`4df3218` (la O de una palabra clave numérica se lee como 0).
+
+Pendiente de valorar: `0d723ef` arregla que los botones del DM se intercambien
+al guardar, y nos toca porque las campañas del reel espejo mandan varios
+enlaces con etiqueta, pero lleva migración de Prisma y toca doce ficheros.
+`fc94438` mueve el enganche de reeles al worker y **no** arregla la fuga de
+repartir el mismo reel dos veces: eso está resuelto aquí en
+`lib/automation/asignar-reel.ts`, con el mismo nombre de fichero que upstream
+para que el conflicto sea pequeño.
+
 Rama de trabajo: `dia`. Cambios respecto al original:
 
 - Sin Vercel Analytics.
