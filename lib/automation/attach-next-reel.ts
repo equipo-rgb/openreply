@@ -1,0 +1,125 @@
+import { prisma } from "@/lib/db/client";
+import { getUserMedia, type InstagramMedia } from "@/lib/meta/client";
+import { decryptToken } from "@/lib/meta/oauth";
+import { avisarASlack } from "@/lib/ops/slack";
+import { repartirReeles, type CampanaPendiente, type Caducada } from "@/lib/automation/asignar-reel";
+
+export type AttachNextReelResult = {
+  checked: number;
+  bound: number;
+  expired: number;
+  failedAccounts: number;
+};
+
+const CADUCIDAD_POR_DEFECTO = 48;
+
+function caducidadHoras(): number {
+  const crudo = Number(process.env.PENDING_NEXT_REEL_EXPIRY_HOURS);
+  return Number.isFinite(crudo) && crudo > 0 ? crudo : CADUCIDAD_POR_DEFECTO;
+}
+
+/**
+ * Engancha cada campaña pendiente al reel que le toca.
+ *
+ * Fuera de la ruta HTTP y con el mismo nombre y sitio que en upstream
+ * (`fc94438`), para que traer ese refactor sea un conflicto pequeño.
+ */
+export async function attachPendingNextReels(): Promise<AttachNextReelResult> {
+  const pending = await prisma.automation.findMany({
+    where: { pendingNextReel: true },
+    orderBy: { createdAt: "asc" },
+    include: { instagramAccount: true },
+  });
+
+  const byAccount = new Map<
+    string,
+    { account: (typeof pending)[number]["instagramAccount"]; automations: typeof pending }
+  >();
+  for (const automation of pending) {
+    const key = automation.instagramAccountId;
+    const entry = byAccount.get(key);
+    if (entry) entry.automations.push(automation);
+    else byAccount.set(key, { account: automation.instagramAccount, automations: [automation] });
+  }
+
+  let bound = 0;
+  let checked = 0;
+  let expired = 0;
+  const failures: string[] = [];
+  const caducadas: Caducada[] = [];
+
+  for (const { account, automations } of byAccount.values()) {
+    checked += automations.length;
+    if (!account?.accessToken) continue;
+
+    let reeles: InstagramMedia[];
+    try {
+      const token = decryptToken(account.accessToken);
+      reeles = await getUserMedia(token, 25);
+    } catch (err) {
+      failures.push(account.id);
+      console.error("[attach-next-reel] media fetch failed", account.id, err);
+      continue;
+    }
+
+    // Los reeles que ya son de otra campaña de esta cuenta: si no se excluyen,
+    // una pasada posterior vuelve a repartir un reel que ya tiene dueño.
+    const ocupados = await prisma.automation.findMany({
+      where: { instagramAccountId: account.id, postId: { not: null } },
+      select: { postId: true },
+    });
+
+    const campanas: CampanaPendiente[] = automations.map((a) => ({
+      id: a.id,
+      createdAt: a.createdAt,
+      name: a.name,
+      cuenta: account.username,
+    }));
+
+    const { asignaciones, caducadas: caducadasCuenta } = repartirReeles({
+      campanas,
+      reeles,
+      postIdsOcupados: ocupados.map((o) => o.postId as string),
+      ahora: new Date(),
+      caducidadHoras: caducidadHoras(),
+    });
+
+    for (const asignacion of asignaciones) {
+      await prisma.automation.update({
+        where: { id: asignacion.automationId },
+        data: {
+          postId: asignacion.postId,
+          postUrl: asignacion.postUrl,
+          pendingNextReel: false,
+        },
+      });
+      bound += 1;
+    }
+
+    for (const caducada of caducadasCuenta) {
+      // Se apaga, no se borra: hay que poder mirar qué se quedó sin reel.
+      await prisma.automation.update({
+        where: { id: caducada.automationId },
+        data: { pendingNextReel: false, isActive: false },
+      });
+      expired += 1;
+      caducadas.push(caducada);
+    }
+  }
+
+  if (caducadas.length > 0) {
+    // Sin este aviso el fallo es invisible: el reel no se publicó, la campaña
+    // se apagó sola y nadie se enteró hasta la retro.
+    const lineas = caducadas.map(
+      (c) => `• ${c.name} (@${c.cuenta}), ${c.horas} h esperando un reel que no llegó`
+    );
+    const aviso = await avisarASlack(
+      `Campañas de DM caducadas sin engancharse a ningún reel:\n${lineas.join("\n")}\n\nEstán apagadas. Si el reel se va a publicar igualmente, hay que crear la campaña otra vez.`
+    );
+    if (!aviso.enviado) {
+      console.error("[attach-next-reel] no se pudo avisar de las caducadas:", aviso.motivo);
+    }
+  }
+
+  return { checked, bound, expired, failedAccounts: failures.length };
+}
