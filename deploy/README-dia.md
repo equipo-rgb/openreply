@@ -116,7 +116,10 @@ que hace que estos avisos se acaben ignorando.
 Si Redis no responde, avisa igualmente: repetir un aviso es menos grave que
 callarse uno.
 
-Para avisar necesita uno de los dos caminos, en el servicio `cron`:
+Para avisar necesita uno de los dos caminos, **en el servicio `web`** (no en
+`cron`): el aviso lo manda el codigo de la ruta, y `scripts/cron.sh` solo hace un
+`wget` contra ella. Si estas variables estan solo en `cron`, el aviso no sale y
+queda un `console.error` en el log de `web`:
 
 - `SLACK_WEBHOOK_URL`, un webhook entrante, o
 - `SLACK_BOT_TOKEN` mas `SLACK_CHANNEL_ID`, reutilizando el bot que el equipo ya
@@ -124,8 +127,9 @@ Para avisar necesita uno de los dos caminos, en el servicio `cron`:
   hay que **invitar al bot al canal**, o Slack contesta `not_in_channel` (y la
   API devuelve 200 igualmente: el error viaja dentro del cuerpo).
 
-Sin ninguno de los dos no falla: escribe el aviso en el log del contenedor, que
-es donde mira quien diagnostica.
+Sin ninguno de los dos no falla: escribe el aviso en el log del contenedor `web`,
+que es donde mira quien diagnostica. Esto vale para los dos avisos que existen: la
+vigilancia de DMs y las campanas de reel que caducan sin engancharse.
 
 ## Trampas de easypanel que costaron tiempo (2026-09-08)
 
