@@ -11,7 +11,7 @@ export default async function LocalizedLayout({
   const { locale } = await getI18n();
   return (
     <I18nProvider locale={locale}>
-      <div className="pointer-events-none relative z-20 flex justify-end px-5 pt-4">
+      <div className="dia-ui pointer-events-none absolute inset-x-0 top-0 z-20 flex justify-end px-5 pt-4" style={{ background: "transparent" }}>
         <LanguageSwitcher compact />
       </div>
       {children}

@@ -32,6 +32,17 @@ await Promise.all(
       await pagina.waitForTimeout(1200);
       const desborda = await pagina.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1);
       if (desborda) errores.push(`${tam} ${ruta}: se sale por la derecha`);
+      // El panel hace scroll por dentro: la página en sí no debe crecer ni
+      // recortar contenido a lo ancho.
+      const fallos = await pagina.evaluate(() => {
+        const main = document.querySelector("#main-content");
+        if (!main) return [];
+        const lista = [];
+        if (document.documentElement.scrollHeight > innerHeight + 1) lista.push("deja un hueco debajo del panel");
+        if (main.scrollWidth > main.clientWidth + 1) lista.push("contenido más ancho que el panel");
+        return lista;
+      });
+      for (const f of fallos) errores.push(`${tam} ${ruta}: ${f}`);
       // El panel hace scroll por dentro: se estira para ver la pantalla entera.
       const alto = await pagina.evaluate(() => { const m = document.querySelector("#main-content"); return m ? m.scrollHeight + 160 : 0; });
       if (alto > viewport.height) await pagina.setViewportSize({ width: viewport.width, height: Math.min(alto, 4000) });

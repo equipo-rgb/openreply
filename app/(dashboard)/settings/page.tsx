@@ -236,7 +236,7 @@ export default function SettingsPage() {
             href="/api/instagram/connect"
             className="ui-button ui-button-primary"
           >
-            {t("Connect using your own Meta app")}
+            {accounts.length > 0 ? t("Connect another Instagram account") : t("Connect Instagram")}
           </a>
         </div>
       </section>
