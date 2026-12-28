@@ -1,22 +1,61 @@
 # OpenReply en D-IA
 
-Fork de diwenne/openreply fijado al commit 15ba231 (auditado 2026-09-08).
+Fork de diwenne/openreply. Al día con el original hasta `553bd17` (26 de
+noviembre de 2026), fusionado y auditado el 28 de diciembre de 2026.
 
-Estado de upstream a 2026-09-28: `5760181`, 19 commits por delante de `15ba231`
-(118 ficheros, +7390/-1688). El grueso es la abstracción de proveedores
-Instagram/Zernio (`lib/instagram/provider`) más una traducción al chino
-tradicional: un merge completo es un proyecto aparte. Recogidos aquí por
-cherry-pick: `9b06fd7` (el hueco de DM reservado se devuelve cuando el envío
-falla, si no el límite por hora se agota con envíos que nunca salieron) y
-`4df3218` (la O de una palabra clave numérica se lee como 0).
+## Qué se queda nuestro al fusionar
 
-Pendiente de valorar: `0d723ef` arregla que los botones del DM se intercambien
-al guardar, y nos toca porque las campañas del reel espejo mandan varios
-enlaces con etiqueta, pero lleva migración de Prisma y toca doce ficheros.
-`fc94438` mueve el enganche de reeles al worker y **no** arregla la fuga de
-repartir el mismo reel dos veces: eso está resuelto aquí en
-`lib/automation/asignar-reel.ts`, con el mismo nombre de fichero que upstream
-para que el conflicto sea pequeño.
+- **Diseño y español.** Las pantallas usan nuestras clases con el `t()` del
+  original; los textos viven en `lib/i18n/es.json` y el idioma por defecto es el
+  español (`DEFAULT_LOCALE` en `lib/i18n/index.ts`). El inglés del original es la
+  clave: todos los catálogos deben tener las mismas.
+- **La API externa** (`app/api/external/automations`), que usan los scripts de
+  contenido y Jarvis. Su forma no puede cambiar.
+- **La asignación de reels** (`lib/automation/asignar-reel.ts` y
+  `attach-next-reel.ts`). El original también engancha desde el worker; aquí el
+  worker engancha pero **no caduca** (`caducar: false`), porque el plazo
+  (`PENDING_NEXT_REEL_EXPIRY_HOURS`) y Slack solo están configurados en `web`.
+- **Reintentos** (`lib/instagram/delivery-errors.ts`): si no llegó ni a conectar
+  con Instagram, se reintenta. El original lo da por perdido.
+- **Vigilancia**: avisa también de los DMs retenidos por el límite de Instagram.
+- **Diez conexiones a Postgres** por proceso (`lib/db/client.ts`); el original, 3.
+- **Testigo de los enlaces** firmado con `ENCRYPTION_KEY` si falta
+  `NEXTAUTH_SECRET`, que es el caso del worker.
+
+## Qué cambia en el comportamiento desde diciembre de 2026
+
+- Si Instagram contesta con un error dudoso (código 1 o 2, 5xx, corte a mitad) el
+  DM queda como fallido y **no se reintenta**: podría haber llegado. Sale en Slack.
+- Cada comentario tiene tres intentos de envío en total. Tras una caída larga (por
+  ejemplo, un token caducado) hay que poner `attempts` a 0 en las filas de `DmLog`
+  afectadas, y solo en las que tengan `dmDeliveryUnconfirmed = false`.
+- Si Instagram bloquea conversaciones nuevas, los envíos se pausan entre 15 y 30
+  minutos y salen después, en vez de gastarse los intentos.
+- **Zernio** es una conexión opcional en Ajustes. Sin clave no se hace ninguna
+  llamada a Zernio. Las cuentas actuales van por Meta (`provider = META`).
+
+## Cómo actualizar desde el original
+
+1. Copia de trabajo aparte: `git worktree add ../openreply-upgrade -b dia-<nombre> dia`
+   y ahí `git merge upstream/main`. Auditar antes el diff del original.
+2. Subir la rama `dia-<nombre>`. La action **Verificación D-IA** pasa tipos, lint y
+   todos los tests con Postgres y Redis, y hace el recorrido de
+   `deploy/verificacion/`: la versión en producción manda sus DMs a un Instagram
+   falso, se migra la base y la nueva tiene que mandar exactamente lo mismo. Deja
+   capturas de todas las pantallas, antes y después.
+3. Copia de la base en el servidor y ensayo de la migración sobre ella.
+4. Llevar la rama a `dia`, esperar la imagen y desplegar en este orden: parar
+   `worker`, Deploy en `web`, esperar a que migre, Deploy en `worker`, `cron` e
+   `higiene`. Dos workers de versiones distintas a la vez pueden perder botones.
+
+## Volver atrás
+
+La imagen `ghcr.io/equipo-rgb/openreply:dia-vuelta-atras` es la versión anterior a
+esta actualización más un arreglo: entiende los botones que manda la nueva
+(`reveal:<id>:open`). Poner esa imagen en los cuatro servicios y Deploy. No hace
+falta deshacer la migración. La imagen previa sin ese arreglo ignora esos botones.
+
+## El fork
 
 Rama de trabajo: `dia`. Cambios respecto al original:
 
@@ -30,8 +69,6 @@ Convenciones de campañas:
 - `goal = "story-efimera"`: stories puntuales. El trigger por DM se apaga solo a las 48 h.
 - Resto: campañas de reel. Una por pieza, atadas a su post.
 
-Para actualizar desde upstream: auditar el nuevo commit con /audita-herramienta antes de hacer merge.
-
 ## Como se despliega en el VPS
 
 El VPS (Hetzner, `dia-chatwoot-01`) corre easypanel sobre Docker Swarm. En Swarm
@@ -40,7 +77,7 @@ con el compose de `deploy/`. Ese fichero es solo para probar en local.
 
 En produccion:
 
-1. GitHub Actions (`.github/workflows/docker-publish.yml`) construye la imagen en
+1. GitHub Actions (`.github/workflows/ghcr-dia.yml`) construye la imagen en
    cada push a la rama `dia` y la sube a `ghcr.io/equipo-rgb/openreply:dia`.
 2. En easypanel, proyecto `openreply`, seis servicios:
 

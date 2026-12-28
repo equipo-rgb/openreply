@@ -112,7 +112,11 @@ jobs:
           carga="--import $raiz/nueva/deploy/verificacion/meta-falso-preload.mjs"
           PENDING_NEXT_REEL_EXPIRY_HOURS=168 NODE_OPTIONS="$carga" setsid npm run start > $raiz/web-$2.log 2>&1 &
           echo $! > $raiz/web.pid
-          COMMENT_POLL_INTERVAL_MS=5000 NODE_OPTIONS="$carga" setsid npm run worker > $raiz/worker-$2.log 2>&1 &
+          # El worker de producción solo tiene estas variables: con más, la
+          # prueba escondería que le falta alguna.
+          setsid env -i PATH="$PATH" HOME="$HOME" DATABASE_URL="$DATABASE_URL" REDIS_URL="$REDIS_URL" \
+            ENCRYPTION_KEY="$ENCRYPTION_KEY" NEXTAUTH_URL="$NEXTAUTH_URL" \
+            META_FALSO_URL="$META_FALSO_URL" COMMENT_POLL_INTERVAL_MS=5000 NODE_OPTIONS="$carga" npm run worker > $raiz/worker-$2.log 2>&1 &
           echo $! > $raiz/worker.pid
           SH
           setsid node nueva/deploy/verificacion/servidor-falso.mjs > falso.log 2>&1 &

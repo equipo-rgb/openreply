@@ -17,7 +17,12 @@ export function hashClickIp(ipAddress: string | null | undefined) {
  * Instagram-scoped ID itself.
  */
 export function hashRecipientId(recipientId: string) {
-  const secret = process.env.NEXTAUTH_SECRET ?? "campaigncue-click-salt";
+  // D-IA: quien arma estos enlaces es el worker, que en producción no tiene
+  // NEXTAUTH_SECRET. ENCRYPTION_KEY la necesita siempre para enviar.
+  const secret =
+    process.env.NEXTAUTH_SECRET ??
+    process.env.ENCRYPTION_KEY ??
+    "campaigncue-click-salt";
   return createHmac("sha256", secret)
     .update(`recipient:${recipientId}`)
     .digest("base64url")
