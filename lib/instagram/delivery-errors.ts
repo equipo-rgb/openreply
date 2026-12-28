@@ -28,9 +28,27 @@ export function isDeliveryUnconfirmed(
   );
 }
 
+// D-IA: si la conexión ni siquiera llegó a abrirse, Instagram no recibió nada y
+// se puede reintentar sin riesgo de duplicar. Un corte a mitad (ECONNRESET, un
+// timeout de lectura) sigue siendo dudoso y no entra aquí.
+const NEVER_CONNECTED = new Set([
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "ECONNREFUSED",
+  "UND_ERR_CONNECT_TIMEOUT",
+]);
+
+function neverConnected(error: unknown): boolean {
+  if (!(error instanceof TypeError)) return false;
+  const code = (error.cause as { code?: unknown } | undefined)?.code;
+  return typeof code === "string" && NEVER_CONNECTED.has(code);
+}
+
 // Only explicit rejections prove that no message was delivered. Meta code 1,
-// network failures, invalid responses and local persistence failures do not.
+// other network failures, invalid responses and local persistence failures do
+// not.
 export function isConfirmedSendRejection(error: unknown): boolean {
+  if (neverConnected(error)) return true;
   if (error instanceof RateLimitError || error instanceof TokenExpiredError)
     return true;
   if (error instanceof ZernioApiError)

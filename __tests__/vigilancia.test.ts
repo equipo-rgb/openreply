@@ -134,3 +134,40 @@ describe("silencio anormal en la entrada", () => {
     ).toBe(false);
   });
 });
+
+describe("DMs retenidos", () => {
+  const base = { fallos: [], tokensPorCaducar: [] };
+
+  it("avisa de los que no salen y de los perdidos por separado", () => {
+    const aviso = construirAviso({
+      ...base,
+      retenidos: [
+        { cuenta: "soymartintoledo", perdido: false },
+        { cuenta: "soymartintoledo", perdido: false },
+        { cuenta: "paurodriguez.ia", perdido: true },
+      ],
+    });
+    expect(aviso).toMatch(/2 DMs llevan más de 45 minutos.*@soymartintoledo/);
+    expect(aviso).toMatch(/1 DMs se han dado por perdidos.*@paurodriguez\.ia/);
+  });
+
+  it("no repite el aviso porque cambie el número, sí porque cambie el problema", () => {
+    const uno = firmaDelAviso({ ...base, retenidos: [{ cuenta: "a", perdido: false }] });
+    const dos = firmaDelAviso({
+      ...base,
+      retenidos: [{ cuenta: "a", perdido: false }, { cuenta: "a", perdido: false }],
+    });
+    const perdido = firmaDelAviso({ ...base, retenidos: [{ cuenta: "a", perdido: true }] });
+    expect(dos).toBe(uno);
+    expect(perdido).not.toBe(uno);
+  });
+
+  it("calla el 551 con el formato nuevo del error", () => {
+    expect(
+      construirAviso({
+        ...base,
+        fallos: [{ campana: "x", cuenta: "a", motivo: "MetaApiError 551: no" }],
+      })
+    ).toBeNull();
+  });
+});

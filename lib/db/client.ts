@@ -18,10 +18,14 @@ function createPrismaClient() {
   // "Can't reach database server", which reads like an outage rather than an
   // exhausted pool. The cap is per-environment: small on Vercel, a bit higher
   // on the worker, which is a single long-lived process.
+  //
+  // D-IA: nuestro defecto es 10 (el original usa 3, pensado para Vercel). Aquí
+  // web y worker son procesos fijos con su propio Postgres, y el worker envía
+  // cinco DMs a la vez, cada uno con su transacción.
   return new PrismaClient({
     adapter: new PrismaPg({
       connectionString: databaseUrl,
-      max: Number(process.env.DB_POOL_MAX ?? 3),
+      max: Number(process.env.DB_POOL_MAX ?? 10),
       idleTimeoutMillis: 10_000,
     }),
   });

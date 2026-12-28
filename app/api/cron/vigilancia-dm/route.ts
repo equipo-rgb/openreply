@@ -5,6 +5,7 @@ import {
   firmaDelAviso,
   hayQueAvisarPorSilencio,
   lineaDeSilencio,
+  type DMRetenido,
   type FalloDM,
   type TokenPorCaducar,
 } from "@/lib/vigilancia/aviso";
@@ -18,6 +19,9 @@ export const dynamic = "force-dynamic";
 // mejor repetir un aviso que perder uno por un desfase de relojes.
 const VENTANA_MINUTOS = 20;
 const DIAS_AVISO_TOKEN = 7;
+// Cuando Instagram limita una cuenta, el worker retiene los DMs en vez de
+// marcarlos como fallidos. Una pausa normal dura entre 15 y 30 minutos.
+const MINUTOS_RETENIDO = 45;
 // Mientras algo siga roto, el mismo aviso no se repite antes de una hora. Un
 // aviso que llega cada cuarto de hora se ignora, y entonces deja de avisar.
 const SILENCIO_MISMO_AVISO_SEGUNDOS = 60 * 60;
@@ -33,7 +37,9 @@ export async function GET(request: NextRequest) {
   const desde = new Date(Date.now() - VENTANA_MINUTOS * 60 * 1000);
 
   const fallidos = await prisma.dmLog.findMany({
-    where: { status: "FAILED", createdAt: { gt: desde } },
+    // `updatedAt` y no `createdAt`: un DM retenido puede acabar fallando horas
+    // después del comentario, y ese fallo también cuenta.
+    where: { status: "FAILED", updatedAt: { gt: desde } },
     select: {
       errorMessage: true,
       automation: {
@@ -47,6 +53,25 @@ export async function GET(request: NextRequest) {
     campana: f.automation.name,
     cuenta: f.automation.instagramAccount.username,
     motivo: f.errorMessage ?? "",
+  }));
+
+  const haceMinutos = (minutos: number) => new Date(Date.now() - minutos * 60 * 1000);
+  const parados = await prisma.dmLog.findMany({
+    where: {
+      OR: [
+        {
+          status: "PENDING",
+          createdAt: { gt: haceMinutos(48 * 60), lt: haceMinutos(MINUTOS_RETENIDO) },
+        },
+        { status: "SKIPPED_RATE_LIMIT", updatedAt: { gt: desde } },
+      ],
+    },
+    select: { status: true, instagramAccount: { select: { username: true } } },
+    take: 500,
+  });
+  const retenidos: DMRetenido[] = parados.map((p) => ({
+    cuenta: p.instagramAccount.username,
+    perdido: p.status === "SKIPPED_RATE_LIMIT",
   }));
 
   // El token solo se mira en la pasada diaria: avisar cada quince minutos de que
@@ -94,7 +119,7 @@ export async function GET(request: NextRequest) {
       horaUtc: ahora.getUTCHours(),
     });
 
-  const avisoFallos = construirAviso({ fallos, tokensPorCaducar });
+  const avisoFallos = construirAviso({ fallos, tokensPorCaducar, retenidos });
   const aviso = [silencio ? lineaDeSilencio(horasSinEventos) : null, avisoFallos]
     .filter(Boolean)
     .join("\n\n") || null;
@@ -104,7 +129,7 @@ export async function GET(request: NextRequest) {
 
   // Si es exactamente el mismo problema que ya avisamos hace menos de una hora,
   // se calla. Un problema NUEVO cambia la firma y suena enseguida.
-  const firma = `${silencio ? "silencio" : ""}|${firmaDelAviso({ fallos, tokensPorCaducar })}`;
+  const firma = `${silencio ? "silencio" : ""}|${firmaDelAviso({ fallos, tokensPorCaducar, retenidos })}`;
   try {
     const redis = getRedisConnection();
     const anterior = await redis.get(CLAVE_ULTIMO_AVISO);
@@ -114,6 +139,7 @@ export async function GET(request: NextRequest) {
         avisado: false,
         motivo: "mismo aviso que el anterior, en silencio",
         fallos: fallos.length,
+        retenidos: retenidos.length,
       });
     }
     await redis.set(CLAVE_ULTIMO_AVISO, firma, "EX", SILENCIO_MISMO_AVISO_SEGUNDOS);
@@ -129,7 +155,7 @@ export async function GET(request: NextRequest) {
     // quien diagnostica.
     console.warn(`[vigilancia] ${envio.motivo}. Aviso sin enviar:\n${aviso}`);
     return NextResponse.json(
-      { success: envio.configurado ? false : true, avisado: false, motivo: envio.motivo, fallos: fallos.length },
+      { success: envio.configurado ? false : true, avisado: false, motivo: envio.motivo, fallos: fallos.length, retenidos: retenidos.length },
       { status: envio.configurado ? 502 : 200 },
     );
   }
@@ -138,6 +164,7 @@ export async function GET(request: NextRequest) {
     success: true,
     avisado: true,
     fallos: fallos.length,
+    retenidos: retenidos.length,
     tokensPorCaducar: tokensPorCaducar.length,
   });
 }

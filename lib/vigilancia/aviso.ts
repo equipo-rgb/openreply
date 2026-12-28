@@ -15,6 +15,12 @@ export interface FalloDM {
   motivo: string;
 }
 
+/** Un DM que lleva demasiado rato sin salir, o que se ha dado por perdido. */
+export interface DMRetenido {
+  cuenta: string;
+  perdido: boolean;
+}
+
 export interface TokenPorCaducar {
   cuenta: string;
   dias: number;
@@ -38,7 +44,7 @@ const RUIDO_DEL_DESTINATARIO = [
   /requested user cannot be found/i,
   /isn.t available/i,
   /no acepta mensajes/i,
-  /Meta API Error 551\b/i,
+  /Meta ?API ?Error 551\b/i,
 ];
 
 export function esRuidoDelDestinatario(motivo: string): boolean {
@@ -48,14 +54,15 @@ export function esRuidoDelDestinatario(motivo: string): boolean {
 export function construirAviso(datos: {
   fallos: FalloDM[];
   tokensPorCaducar: TokenPorCaducar[];
+  retenidos?: DMRetenido[];
 }): string | null {
-  const { tokensPorCaducar } = datos;
+  const { tokensPorCaducar, retenidos = [] } = datos;
   // Lo que no podemos arreglar no se cuenta como aviso. Si TODO lo que ha
   // fallado es ruido del destinatario, no hay nada que decir.
   const fallos = datos.fallos.filter((f) => !esRuidoDelDestinatario(f.motivo));
   const ignorados = datos.fallos.length - fallos.length;
 
-  if (fallos.length === 0 && tokensPorCaducar.length === 0) return null;
+  if (fallos.length === 0 && tokensPorCaducar.length === 0 && retenidos.length === 0) return null;
 
   const lineas: string[] = [];
 
@@ -85,6 +92,24 @@ export function construirAviso(datos: {
     }
   }
 
+  if (retenidos.length > 0) {
+    if (lineas.length > 0) lineas.push("");
+    const cuentas = (lista: DMRetenido[]) =>
+      [...new Set(lista.map((r) => `@${r.cuenta}`))].join(", ");
+    const esperando = retenidos.filter((r) => !r.perdido);
+    const perdidos = retenidos.filter((r) => r.perdido);
+    if (esperando.length > 0) {
+      lineas.push(
+        `⏸️ ${esperando.length} DMs llevan más de 45 minutos sin salir (${cuentas(esperando)}). Si Instagram está limitando la cuenta, saldrán solos al levantarse el límite; si no baja el número, mira el worker.`,
+      );
+    }
+    if (perdidos.length > 0) {
+      lineas.push(
+        `⛔ ${perdidos.length} DMs se han dado por perdidos tras esperar al límite de Instagram (${cuentas(perdidos)}). A esas personas hay que contestarles a mano.`,
+      );
+    }
+  }
+
   if (tokensPorCaducar.length > 0) {
     if (lineas.length > 0) lineas.push("");
     for (const t of tokensPorCaducar) {
@@ -107,6 +132,7 @@ export function construirAviso(datos: {
 export function firmaDelAviso(datos: {
   fallos: FalloDM[];
   tokensPorCaducar: TokenPorCaducar[];
+  retenidos?: DMRetenido[];
 }): string {
   const motivos = [
     ...new Set(
@@ -116,7 +142,10 @@ export function firmaDelAviso(datos: {
     ),
   ].sort();
   const tokens = [...new Set(datos.tokensPorCaducar.map((t) => t.cuenta))].sort();
-  return JSON.stringify({ motivos, tokens });
+  const retenidos = [
+    ...new Set((datos.retenidos ?? []).map((r) => `${r.cuenta}:${r.perdido}`)),
+  ].sort();
+  return JSON.stringify({ motivos, tokens, retenidos });
 }
 
 /**

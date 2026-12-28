@@ -91,7 +91,10 @@ async function normalizar(lista) {
   return JSON.parse(
     JSON.stringify(lista)
       .replace(/https?:\/\/[^"\s\\]*\/r\/([A-Za-z0-9_-]+)(\?[^"\s\\]*)?/g, (_, slug) => `<seguimiento a ${enlaces.get(slug) ?? "DESCONOCIDO"}>`)
-      .replace(/(reveal|followcheck):[a-z0-9]+/g, "$1:<campaña>")
+      // La versión nueva marca con ":open" el botón del primer mensaje. Es
+      // interno: la persona ve el mismo botón. Que las dos versiones entienden
+      // los dos formatos se comprueba al pulsarlos.
+      .replace(/(reveal|followcheck):[a-z0-9]+(:open)?/g, "$1:<campaña>")
       .replace(/"comment_id":"[^"]+"/g, '"comment_id":"<comentario>"')
       .replace(/"nodo":"c_[^"]+"/g, '"nodo":"<comentario>"')
       .replace(/persona_[A-Za-z0-9_]+/g, "<persona>")
@@ -110,7 +113,7 @@ async function crear(nombre, extra = {}) {
 }
 
 // Las tres campañas, disparadas de la misma forma en cada versión.
-async function disparar(ids, sufijo) {
+async function disparar(ids, sufijo, marca = "") {
   const salida = {};
   await falso("/__vaciar");
   await comentar(`c_s_${sufijo}`, "m_simple", "quiero la guía!!");
@@ -125,7 +128,7 @@ async function disparar(ids, sufijo) {
   salida.apertura = await hasta(async () => { const l = await enviados(); return l.length >= 1 && l; }, "DM de apertura");
 
   await falso("/__vaciar");
-  await pulsar(`persona_c_a_${sufijo}`, `reveal:${ids.apertura}`, `mid_pulsa_${sufijo}`);
+  await pulsar(`persona_c_a_${sufijo}`, `reveal:${ids.apertura}${marca}`, `mid_pulsa_${sufijo}`);
   salida.revelado = await hasta(async () => { const l = await enviados(); return l.length >= 2 && l; }, "recurso y mensaje posterior tras pulsar");
 
   await falso("/__vaciar");
@@ -235,7 +238,7 @@ if (fase === "verificar") {
   await comentar("c_a_dup", "m_apertura", "nod");
   await hasta(async () => (await enviados()).length >= 1, "apertura");
   await falso("/__vaciar");
-  await Promise.all(Array.from({ length: 4 }, () => pulsar("persona_c_a_dup", `reveal:${e.ids.apertura}`, "mid_mismo_toque")));
+  await Promise.all(Array.from({ length: 4 }, () => pulsar("persona_c_a_dup", `reveal:${e.ids.apertura}:open`, "mid_mismo_toque")));
   await espera(4000);
   assert.equal((await enviados()).filter((l) => l.borde === "messages").length, 2, "recurso y mensaje posterior, una vez cada uno");
   ok("comentario y pulsación repetidos: un solo envío");
@@ -257,6 +260,10 @@ if (fase === "verificar") {
   const vig = await cron("vigilancia-dm");
   assert.equal(vig.estado, 200); assert.equal(vig.fallos, 1);
   ok("un fallo de Meta se registra y la vigilancia lo ve");
+  await q(`update "DmLog" set status='PENDING',"createdAt"=now()-interval '2 hours' where "commentId"='c_falla'`);
+  assert.equal((await cron("vigilancia-dm")).retenidos, 1);
+  await q(`update "DmLog" set status='FAILED',attempts=3 where "commentId"='c_falla'`);
+  ok("la vigilancia ve los DMs que se quedan sin salir");
 
   // Comentario que el webhook perdió: lo rescata el barrido del worker.
   await falso("/__vaciar");
@@ -308,10 +315,10 @@ if (fase === "rollback") {
   const e = JSON.parse(readFileSync(ESTADO, "utf8"));
   await falso("/__config", { reeles: e.viejos, comentarios: {}, fallar: null });
   await sano();
-  assert.deepEqual(await disparar(e.ids, "v3"), e.referencia);
+  assert.deepEqual(await disparar(e.ids, "v3", ":open"), e.referencia);
   const r = await crear("tras-volver", { ...CAMPANAS.simple, keywords: ["VUELTA"] });
   assert.equal(r.estado, 201);
-  ok("la versión anterior sigue funcionando con la base ya migrada");
+  ok("la versión de vuelta atrás funciona con la base migrada y con los botones de la nueva");
 }
 
 await db.end();

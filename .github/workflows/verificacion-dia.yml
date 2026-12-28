@@ -83,17 +83,21 @@ jobs:
         with: { path: nueva }
       - uses: actions/checkout@v4
         with: { path: vieja, ref: dia }
+      - uses: actions/checkout@v4
+        with: { path: vuelta, ref: dia-vuelta-atras }
       - uses: actions/setup-node@v4
         with:
           node-version: 20
           cache: npm
           cache-dependency-path: "*/package-lock.json"
-      - name: Construir las dos versiones
+      - name: Construir las tres versiones
         run: |
           (cd vieja && npm ci --no-audit --no-fund && npm run build) > vieja.log 2>&1 & a=$!
           (cd nueva && npm ci --no-audit --no-fund && npm run build) > nueva.log 2>&1 & b=$!
+          (cd vuelta && npm ci --no-audit --no-fund && npm run build) > vuelta.log 2>&1 & c=$!
           wait $a || { tail -50 vieja.log; exit 1; }
           wait $b || { tail -80 nueva.log; exit 1; }
+          wait $c || { tail -50 vuelta.log; exit 1; }
           tail -60 nueva.log
       - name: Preparar arranque
         run: |
@@ -126,7 +130,7 @@ jobs:
           node /tmp/pw/capturas.mjs $GITHUB_WORKSPACE/capturas/despues
       - name: Vuelta atrás, la anterior con la base migrada
         run: |
-          bash arrancar.sh vieja 3-vuelta
+          bash arrancar.sh vuelta 3-vuelta
           cd nueva && node deploy/verificacion/recorrido.mjs rollback
       - name: Registros
         if: always()
