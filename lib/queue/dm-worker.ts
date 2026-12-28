@@ -697,9 +697,11 @@ async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
 
   const isFollowCheck = payload.startsWith("followcheck:");
   if (!isFollowCheck && !payload.startsWith("reveal:")) return;
-  const automationId = payload.slice(
-    isFollowCheck ? "followcheck:".length : "reveal:".length
-  );
+  // La versión nueva añade ":open" al botón del primer mensaje. Sin esto, tras
+  // una vuelta atrás esos botones ya enviados no responderían a nadie.
+  const automationId = payload
+    .slice(isFollowCheck ? "followcheck:".length : "reveal:".length)
+    .replace(/:open$/, "");
 
   const automation = await prisma.automation.findFirst({
     where: { id: automationId, isActive: true },

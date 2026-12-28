@@ -10,7 +10,7 @@ name: Build & publish GHCR (D-IA)
 
 on:
   push:
-    branches: [dia]
+    branches: [dia, dia-vuelta-atras]
   workflow_dispatch:
 
 concurrency:
