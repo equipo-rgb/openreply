@@ -9,6 +9,8 @@ noviembre de 2026), fusionado y auditado el 28 de diciembre de 2026.
   original; los textos viven en `lib/i18n/es.json` y el idioma por defecto es el
   español (`DEFAULT_LOCALE` en `lib/i18n/index.ts`). El inglés del original es la
   clave: todos los catálogos deben tener las mismas.
+- **La portada pública** (`app/page.tsx`): la que había antes de diciembre de 2026, sin
+  publicidad de Zernio. La nueva del original no se usa.
 - **La API externa** (`app/api/external/automations`), que usan los scripts de
   contenido y Jarvis. Su forma no puede cambiar.
 - **La asignación de reels** (`lib/automation/asignar-reel.ts` y
