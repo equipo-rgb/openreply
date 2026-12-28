@@ -1,0 +1,44 @@
+// Capturas de todas las pantallas, en escritorio y móvil, con datos ficticios.
+//   node capturas.mjs <carpeta>
+import { mkdirSync, readFileSync } from "node:fs";
+import { chromium } from "playwright";
+
+const carpeta = process.argv[2];
+mkdirSync(carpeta, { recursive: true });
+const { ids } = JSON.parse(readFileSync(process.env.ESTADO_VERIFICACION ?? "/tmp/verificacion-estado.json", "utf8"));
+const BASE = "http://localhost:3000";
+const PANTALLAS = {
+  panel: "/dashboard", resumen: "/overview", bandeja: "/inbox", campanas: "/campaigns",
+  nueva: "/campaigns/new", importar: "/campaigns/import", detalle: `/campaigns/${ids.botones}`,
+  editar: `/campaigns/${ids.apertura}/edit`, registro: "/logs", ajustes: "/settings",
+  integraciones: "/integrations", diagnostico: "/diagnostics",
+};
+const navegador = await chromium.launch();
+const errores = [];
+await Promise.all(
+  Object.entries({ escritorio: { width: 1440, height: 1000 }, movil: { width: 390, height: 844 } }).map(async ([tam, viewport]) => {
+    const dentro = await navegador.newContext({ viewport, reducedMotion: "reduce" });
+    await dentro.addCookies([{ name: "authjs.session-token", value: "sesion-de-prueba", url: BASE }]);
+    const fuera = await navegador.newContext({ viewport });
+    const lista = [
+      ...Object.entries(PANTALLAS).map(([n, r]) => [dentro, n, r]),
+      [fuera, "acceso", "/login"], [fuera, "correo", "/verify-request"], [fuera, "portada", "/"],
+    ];
+    for (const [contexto, nombre, ruta] of lista) {
+      const pagina = await contexto.newPage();
+      pagina.on("pageerror", (e) => errores.push(`${tam} ${ruta}: ${e.message}`));
+      const r = await pagina.goto(BASE + ruta, { waitUntil: "load" }).catch((e) => ({ status: () => e.message }));
+      if (!r || r.status() !== 200) errores.push(`${tam} ${ruta}: ${r?.status()}`);
+      await pagina.waitForTimeout(1200);
+      const desborda = await pagina.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1);
+      if (desborda) errores.push(`${tam} ${ruta}: se sale por la derecha`);
+      // El panel hace scroll por dentro: se estira para ver la pantalla entera.
+      const alto = await pagina.evaluate(() => { const m = document.querySelector("#main-content"); return m ? m.scrollHeight + 160 : 0; });
+      if (alto > viewport.height) await pagina.setViewportSize({ width: viewport.width, height: Math.min(alto, 4000) });
+      await pagina.screenshot({ path: `${carpeta}/${tam}-${nombre}.png` });
+      await pagina.close();
+    }
+  })
+);
+await navegador.close();
+console.log(errores.length ? `Avisos:\n${errores.join("\n")}` : "Sin errores de página");

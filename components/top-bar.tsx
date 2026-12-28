@@ -6,17 +6,22 @@
  * Page title, mobile hamburger, and connection status.
  */
 
+import type { StaticMessageKey } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n/provider";
 import { usePathname } from "next/navigation";
 
-const pageTitles: Record<string, string> = {
-  "/dashboard": "Panel",
-  "/campaigns": "Campañas",
-  "/campaigns/new": "Crear campaña",
-  "/automations": "Campañas",
-  "/automations/new": "Crear campaña",
-  "/logs": "Registro de DMs",
-  "/settings": "Ajustes",
-  "/diagnostics": "Diagnóstico",
+const pageTitles: Record<string, StaticMessageKey> = {
+  "/dashboard": "Dashboard",
+  "/overview": "Overview",
+  "/inbox": "Inbox",
+  "/campaigns/import": "Import campaigns",
+  "/campaigns": "Campaigns",
+  "/campaigns/new": "New Campaign",
+  "/automations": "Campaigns",
+  "/automations/new": "New Campaign",
+  "/logs": "DM Logs",
+  "/settings": "Settings",
+  "/diagnostics": "Diagnostics",
 };
 
 interface TopBarProps {
@@ -34,8 +39,12 @@ export default function TopBar({
   instagramUsername,
   instagramAccountCount,
 }: TopBarProps) {
+  const { t } = useI18n();
   const pathname = usePathname();
-  const title = pageTitles[pathname] ?? (pathname.startsWith("/campaigns/") ? (pathname.endsWith("/edit") ? "Editar campaña" : "Campaña") : "Panel");
+  const title: StaticMessageKey = pageTitles[pathname] ?? (
+    pathname.endsWith("/edit") ? "Edit campaign"
+      : pathname.startsWith("/campaigns/") ? "Campaign details" : "Dashboard"
+  );
 
   return (
     <header
@@ -55,17 +64,17 @@ export default function TopBar({
           aria-controls="sidebar-navigation"
           onClick={onMenuClick}
           className="ui-button lg:hidden shrink-0 px-3"
-          aria-label="Abrir o cerrar menú lateral"
+          aria-label={t("Toggle sidebar")}
         >
-          Menú
+          {t("Menu")}
         </button>
-        <h1 className="truncate text-base font-medium tracking-tight">{title}</h1>
+        <h1 className="truncate text-base font-medium tracking-tight">{t(title)}</h1>
       </div>
 
       {instagramAccountCount > 0 ? (
         <p className="max-w-[40%] shrink-0 truncate rounded-full border border-border bg-surface px-3 py-1.5 text-xs text-muted">
           {instagramAccountCount > 1
-            ? `${instagramAccountCount} cuentas`
+            ? t("{count} accounts", { count: instagramAccountCount })
             : `@${instagramUsername}`}
         </p>
       ) : (
@@ -74,8 +83,8 @@ export default function TopBar({
           className="ui-button ui-button-primary shrink-0"
         >
           {/* Full label needs more room than a 360px header has to spare. */}
-          <span className="sm:hidden">Conectar</span>
-          <span className="hidden sm:inline">Conectar Instagram</span>
+          <span className="sm:hidden">{t("Connect")}</span>
+          <span className="hidden sm:inline">{t("Connect Instagram")}</span>
         </a>
       )}
     </header>

@@ -12,6 +12,7 @@
  * follow / email / follow-up steps arrive in later turns.
  */
 
+import { useI18n } from "@/lib/i18n/provider";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import AccountSelect, { type AccountOption } from "@/components/account-select";
@@ -36,6 +37,7 @@ interface LoadedCampaign {
   matchAnyPost: boolean;
   keywords: string[];
   matchAnyWord: boolean;
+  wholeWordMatch?: boolean;
   dmTriggerEnabled: boolean;
   dmMessage: string;
   openingDmEnabled: boolean;
@@ -136,6 +138,7 @@ function Toggle({
 }
 
 export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderProps) {
+  const { t } = useI18n();
   const router = useRouter();
 
   const [loading, setLoading] = useState(mode === "edit");
@@ -170,6 +173,7 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
 
   const [matchMode, setMatchMode] = useState<MatchMode>("specific");
   const [keywordText, setKeywordText] = useState("");
+  const [wholeWordMatch, setWholeWordMatch] = useState(true);
   const [dmTriggerEnabled, setDmTriggerEnabled] = useState(false);
 
   const [publicReplyEnabled, setPublicReplyEnabled] = useState(false);
@@ -271,6 +275,7 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
         setPostUrl(c.postUrl);
         setMatchMode(c.matchAnyWord ? "any" : "specific");
         setKeywordText(c.keywords.join(", "));
+        setWholeWordMatch(c.wholeWordMatch ?? true);
         setDmTriggerEnabled(c.dmTriggerEnabled ?? false);
         setPublicReplyEnabled(c.publicReplyEnabled);
         setPublicReplyMessages(
@@ -399,14 +404,14 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
   async function handleSubmit(activeValue: boolean) {
     setError(null);
 
-    if (!selectedAccountId) return setError("Conecta primero una cuenta de Instagram.");
+    if (!selectedAccountId) return setError(t("Connect an Instagram account first."));
     if (triggerScope === "specific" && !postId)
-      return setError("Elige una publicación o reel para activar la campaña.");
+      return setError(t("Pick a post or reel to trigger the campaign."));
     if (matchMode === "specific" && keywords.length === 0)
-      return setError("Añade al menos una palabra clave o selecciona cualquier palabra.");
-    if (!dmMessage.trim()) return setError("Añade el DM con el enlace.");
+      return setError(t("Add at least one keyword, or switch to any word."));
+    if (!dmMessage.trim()) return setError(t("Add the DM with the link."));
     if (openingDmEnabled && (!openingDmMessage.trim() || !openingDmButtonLabel.trim()))
-      return setError("El DM inicial necesita un mensaje y un texto para el botón.");
+      return setError(t("Your opening DM needs a message and a button label."));
 
     setSaving(true);
 
@@ -419,6 +424,7 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
       pendingNextReel: triggerScope === "next",
       matchAnyWord: matchMode === "any",
       keywords: matchMode === "any" ? [] : keywords,
+      wholeWordMatch,
       dmTriggerEnabled,
       dmMessage,
       openingDmEnabled,
@@ -505,12 +511,12 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
         setError(
           firstField
             ? `${firstField}: ${fieldErrors[firstField][0]}`
-            : data.error ?? "No se ha podido guardar la campaña"
+            : data.error ?? t("Failed to save campaign")
         );
 
       }
     } catch {
-      setError("No se ha podido guardar la campaña");
+      setError(t("Failed to save campaign"));
     } finally {
       setSaving(false);
     }
@@ -551,12 +557,12 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
   if (notFound) {
     return (
       <div className="panel rounded-xl p-8 text-center">
-        <p className="text-sm text-muted">No se ha encontrado la campaña.</p>
+        <p className="text-sm text-muted">{t("Campaign not found.")}</p>
         <button
           onClick={() => router.push("/campaigns")}
           className="ui-button mt-4"
         >
-          Volver a las campañas
+          {t("Back to campaigns")}
         </button>
       </div>
     );
@@ -567,11 +573,10 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
       {importQueue && (
         <div className="rounded-lg border border-accent/30 bg-accent/5 px-5 py-4 text-sm">
           <span className="font-medium text-foreground">
-            Importando {importTotal - importQueue.length + 1} de {importTotal}.
+            {t("Importing {current} of {total}.", { current: importTotal - importQueue.length + 1, total: importTotal })}
           </span>{" "}
           <span className="text-muted">
-            Los campos se rellenan desde tu CSV. Elige el reel, edita lo que necesites y
-            guarda para cargar el siguiente. Pulsa Omitir si no quieres importar este.
+            {t("Fields are prefilled from your CSV. Pick the reel, edit anything, and save to load the next one — or Skip if you don’t want this one.")}
           </span>
         </div>
       )}
@@ -582,18 +587,18 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
           {mode === "edit" ? (
             <>
               <span className="truncate text-sm font-semibold text-foreground">
-                {name || "Campaña sin título"}
+                {name || t("Untitled campaign")}
               </span>
               <span
                 className={`rounded px-2 py-0.5 text-xs font-semibold ${
                   isActive ? "bg-success/15 text-success" : "bg-zinc-500/15 text-muted"
                 }`}
               >
-                {isActive ? "ACTIVA" : "PAUSADA"}
+                {isActive ? t("LIVE") : t("PAUSED")}
               </span>
             </>
           ) : (
-            <span className="text-sm text-muted">Crear campaña</span>
+            <span className="text-sm text-muted">{t("New campaign")}</span>
           )}
         </div>
         <div className="ml-auto flex items-center gap-2">
@@ -604,7 +609,7 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
               disabled={saving}
               className="ui-button"
             >
-              {importQueue.length > 1 ? "Omitir" : "Omitir y terminar"}
+              {importQueue.length > 1 ? t("Skip") : t("Skip & finish")}
             </button>
           )}
           {mode === "edit" &&
@@ -615,7 +620,7 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
                 disabled={saving}
                 className="ui-button"
               >
-                Detener
+                {t("Stop")}
               </button>
             ) : (
               <button
@@ -624,7 +629,7 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
                 disabled={saving}
                 className="ui-button"
               >
-                Activar
+                {t("Go Live")}
               </button>
             ))}
           <button
@@ -633,7 +638,7 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
             disabled={saving}
             className="ui-button ui-button-primary"
           >
-            {saving ? "Guardando…" : mode === "new" ? "Activar" : "Guardar cambios"}
+            {saving ? t("Saving…") : mode === "new" ? t("Go Live") : t("Save changes")}
           </button>
         </div>
       </div>
@@ -651,14 +656,14 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
 
         <div className="panel rounded-xl p-5 sm:p-6 space-y-3">
           <label htmlFor="campaign-name" className="text-sm font-medium text-foreground">
-            Nombre de la campaña{" "}
-            <span className="font-normal text-muted">(opcional)</span>
+            {t("Campaign name")}{" "}
+            <span className="font-normal text-muted">{t("(optional)")}</span>
           </label>
           <input
             id="campaign-name"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="p. ej., recomendación de YC"
+            placeholder={t("e.g. YC referral")}
             className="ui-field"
             maxLength={100}
           />
@@ -674,18 +679,18 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
                   setPostThumb(null);
                 }}
                 includeAll={false}
-                label="Cuenta de Instagram"
+                label={t("Instagram account")}
               />
             </div>
           )}
         </div>
 
-        <Section title="Cuando alguien comente en">
+        <Section title={t("When someone comments on")}>
           <Radio
             checked={triggerScope === "specific"}
             onSelect={() => setTriggerScope("specific")}
           >
-            una publicación o reel concreto
+            {t("a specific post or reel")}
           </Radio>
           {triggerScope === "specific" && (
             <div className="rounded-lg border border-border bg-background p-3">
@@ -701,22 +706,22 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
             checked={triggerScope === "any"}
             onSelect={() => setTriggerScope("any")}
           >
-            cualquier publicación o reel
+            {t("any post or reel")}
           </Radio>
           <Radio
             checked={triggerScope === "next"}
             onSelect={() => setTriggerScope("next")}
           >
-            la próxima publicación o reel
+            {t("next post or reel")}
           </Radio>
         </Section>
 
-        <Section title="Y el comentario contenga">
+        <Section title={t("And this comment has")}>
           <Radio
             checked={matchMode === "specific"}
             onSelect={() => setMatchMode("specific")}
           >
-            una o varias palabras concretas
+            {t("a specific word or words")}
           </Radio>
           {matchMode === "specific" && (
             <div className="space-y-1">
@@ -724,22 +729,35 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
                 aria-label="Palabras clave"
                 value={keywordText}
                 onChange={(e) => setKeywordText(e.target.value)}
-                placeholder="Escribe una o varias palabras"
+                placeholder={t("Enter a word or multiple")}
                 className="ui-field"
               />
-              <p className="text-xs text-muted">Separa las palabras con comas</p>
+              <p className="text-xs text-muted">{t("Use commas to separate words")}</p>
+              <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-background px-4 py-3">
+                <span className="text-sm text-foreground">{t("Match part of a word")}</span>
+                <Toggle
+                  on={!wholeWordMatch}
+                  label={t("Match part of a word")}
+                  onToggle={() => setWholeWordMatch(!wholeWordMatch)}
+                />
+              </div>
+              {!wholeWordMatch && (
+                <p className="text-xs text-muted">
+                  {t("Also fires when a keyword is part of a longer word, e.g. “link” in “links”.")}
+                </p>
+              )}
             </div>
           )}
           <Radio
             checked={matchMode === "any"}
             onSelect={() => setMatchMode("any")}
           >
-            cualquier palabra
+            {t("any word")}
           </Radio>
           <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-background px-4 py-3">
             <span className="text-sm text-foreground">
-              Responder también a los DMs que contengan{" "}
-              {matchMode === "any" ? "cualquier texto" : "estas palabras"}
+              {t("also reply when someone DMs")}{" "}
+              {matchMode === "any" ? t("anything") : t("these words")}
             </span>
             <Toggle
               on={dmTriggerEnabled}
@@ -750,13 +768,13 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
           {dmTriggerEnabled && (
             <p className="text-xs text-muted">
               {matchMode === "any"
-                ? "Todos los DMs de esta cuenta recibirán la respuesta de abajo. Úsalo con cuidado."
-                : "Los DMs que contengan alguna de estas palabras recibirán la misma respuesta, sin necesidad de comentar."}
+                ? t("Every DM to this account gets the reply below — use with care.")
+                : t("A DM containing any of these words gets the same reply, no comment needed.")}
             </p>
           )}
           <div className="flex items-center justify-between rounded-lg border border-border bg-background px-4 py-3">
             <span className="text-sm text-foreground">
-              Responder a los comentarios de la publicación
+              {t("reply to their comments under the post")}
             </span>
             <Toggle
               on={publicReplyEnabled}
@@ -776,7 +794,7 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
                         prev.map((m, idx) => (idx === i ? e.target.value : m))
                       )
                     }
-                    placeholder="¡Te he enviado un DM!"
+                    placeholder={t("Sent you a DM! 📩")}
                     maxLength={1000}
                     className="ui-field"
                   />
@@ -789,7 +807,7 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
                         )
                       }
                       className="min-h-11 min-w-11 shrink-0 px-2 text-muted hover:text-error"
-                      aria-label="Eliminar respuesta"
+                      aria-label={t("Remove reply")}
                     >
                       ✕
                     </button>
@@ -804,21 +822,20 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
                   }
                   className="min-h-11 text-xs font-medium text-accent hover:underline"
                 >
-                  + Añadir otra respuesta
+                  {t("+ Add another reply")}
                 </button>
               )}
               <p className="text-xs text-muted">
-                Se elige una al azar cada vez para que las respuestas no sean
-                idénticas.
+                {t("One is picked at random each time, so replies don't look identical.")}
               </p>
             </div>
           )}
         </Section>
 
-        <Section title="Recibirá">
+        <Section title={t("They will get")}>
           <div className="rounded-lg border border-border bg-background p-4">
             <div className="flex items-center justify-between">
-              <span className="text-sm text-foreground">un DM inicial</span>
+              <span className="text-sm text-foreground">{t("an opening DM")}</span>
               <Toggle
                 on={openingDmEnabled}
                 label="Enviar un DM inicial"
@@ -831,7 +848,7 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
                   aria-label="Mensaje del DM inicial"
                   value={openingDmMessage}
                   onChange={(e) => setOpeningDmMessage(e.target.value)}
-                  placeholder="¡Hola! Me alegra que estés aquí."
+                  placeholder={t("Hey there! I'm so happy you're here 😊")}
                   rows={3}
                   className="ui-field resize-none"
                   maxLength={1000}
@@ -840,7 +857,7 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
                   aria-label="Texto del botón del DM inicial"
                   value={openingDmButtonLabel}
                   onChange={(e) => setOpeningDmButtonLabel(e.target.value)}
-                  placeholder="Recibir el enlace"
+                  placeholder={t("Send me the link")}
                   className="ui-field"
                   maxLength={64}
                 />
@@ -850,7 +867,7 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
           <div className="mt-3 rounded-lg border border-border bg-background p-4">
             <div className="flex items-center justify-between">
               <span className="text-sm text-foreground">
-                el requisito de seguir la cuenta primero
+                {t("a follow requirement first")}
               </span>
               <Toggle
                 on={requireFollow}
@@ -864,7 +881,7 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
                   aria-label="Mensaje para pedir que siga la cuenta"
                   value={followPromptMessage}
                   onChange={(e) => setFollowPromptMessage(e.target.value)}
-                  placeholder="Un favor antes de enviarte el enlace. Esto es gratis y no gano dinero con ello. Si quieres apoyarme, sigue la cuenta y dale una estrella al repositorio en GitHub si te resulta útil. Pulsa el botón cuando sigas la cuenta y te enviaré el enlace."
+                  placeholder={t("quick favor before i send your link. i don't make any money from this, it's free. if you want to support me, just don't unfollow after, and star the repo on github if it helps you. tap the button once you're following and i'll send it over")}
                   rows={3}
                   className="ui-field resize-none"
                   maxLength={1000}
@@ -873,28 +890,26 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
                   aria-label="Texto del botón de seguimiento"
                   value={followPromptButtonLabel}
                   onChange={(e) => setFollowPromptButtonLabel(e.target.value)}
-                  placeholder="Confirmar que sigo"
+                  placeholder={t("i'm following")}
                   className="ui-field"
                   maxLength={20}
                 />
                 <p className="text-xs text-muted">
-                  Enviamos el enlace tras pulsar el botón y confirmar Instagram
-                  que sigue la cuenta. Si no se puede verificar, lo enviamos
-                  igualmente.
+                  {t("We send the link only after they tap the button and Instagram confirms the follow. If it can't be verified, we send it anyway.")}
                 </p>
               </div>
             )}
           </div>
         </Section>
 
-        <Section title="Y después recibirá">
+        <Section title={t("And then, they will get")}>
           <div className="rounded-lg border border-border bg-background p-4 space-y-2">
-            <span className="text-sm text-foreground">un DM con un enlace</span>
+            <span className="text-sm text-foreground">{t("a DM with a link")}</span>
             <textarea
               aria-label="Mensaje del DM con enlace"
               value={dmMessage}
               onChange={(e) => setDmMessage(e.target.value)}
-              placeholder="Escribe un mensaje"
+              placeholder={t("Write a message")}
               rows={3}
               className="ui-field resize-none"
               maxLength={1000}
@@ -913,7 +928,7 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
                   aria-label="Texto del botón del enlace"
                   value={linkButtonLabel}
                   onChange={(e) => setLinkButtonLabel(e.target.value)}
-                  placeholder="Texto del botón (p. ej., Abrir enlace)"
+                  placeholder={t("Button label (e.g. Open link)")}
                   maxLength={20}
                   className="ui-field"
                 />
@@ -930,7 +945,7 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
                       aria-label="Texto del segundo botón"
                       value={secondaryButtonLabel}
                       onChange={(e) => setSecondaryButtonLabel(e.target.value)}
-                      placeholder="Texto del segundo botón"
+                      placeholder={t("Second button label")}
                       maxLength={20}
                       className="ui-field"
                     />
@@ -941,7 +956,7 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
                     onClick={() => setSecondLinkOpen(true)}
                     className="ui-button w-full"
                   >
-                    + Añadir un segundo enlace
+                    {t("+ Add A Second Link")}
                   </button>
                 )}
               </div>
@@ -951,17 +966,17 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
                 onClick={() => setLinkOpen(true)}
                 className="ui-button w-full"
               >
-                + Añadir un enlace
+                {t("+ Add A Link")}
               </button>
             )}
             <p className="text-xs text-muted">
-              {"{link}"} inserta el enlace con seguimiento; {"{username}"} personaliza el mensaje.
+              {"{link}"} {t("inserts the tracked link;")} {"{username}"} {t("personalizes.")}
             </p>
           </div>
           <div className="mt-3 rounded-lg border border-border bg-background p-4">
             <div className="flex items-center justify-between">
               <span className="text-sm text-foreground">
-                un mensaje de agradecimiento posterior
+                {t("a follow-up thank-you message")}
               </span>
               <Toggle
                 on={followUpEnabled}
@@ -975,13 +990,13 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
                   aria-label="Mensaje de agradecimiento"
                   value={followUpMessage}
                   onChange={(e) => setFollowUpMessage(e.target.value)}
-                  placeholder="Gracias por seguirme. Te agradezco el apoyo."
+                  placeholder={t("Btw just wanted to say thanks for following me, I appreciate the support 🙌")}
                   rows={3}
                   className="ui-field resize-none"
                   maxLength={1000}
                 />
                 <div className="flex flex-wrap items-center gap-2 text-sm text-foreground">
-                  <span className="text-xs text-muted">Enviar</span>
+                  <span className="text-xs text-muted">{t("Send it")}</span>
                   <input
                     type="number"
                     min={0}
@@ -996,15 +1011,14 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
                     className="ui-field w-20"
                   />
                   <span className="text-xs text-muted">
-                    minutos después del enlace
+                    {t("minutes after the link")}
                   </span>
                 </div>
                 <p className="text-xs text-muted">
                   {followUpDelayMinutes > 0
-                    ? `Se envía ${followUpDelayMinutes} min después de pulsar el enlace.`
-                    : "Se envía justo después de pulsar el enlace."}
-                  {" {username}"} personaliza el mensaje. Máximo 24 horas, dentro del plazo
-                  que permite Instagram para enviar mensajes.
+                    ? t("Sent {minutes} min after they tap through.", { minutes: followUpDelayMinutes })
+                    : t("Sent right after they tap through.")}
+                  {" {username}"} {t("personalizes it. Max 24 hours, to stay inside Instagram's messaging window.")}
                 </p>
               </div>
             )}
@@ -1014,7 +1028,7 @@ export default function CampaignBuilder({ mode, campaignId }: CampaignBuilderPro
 
       {/* Right: preview */}
       <div className="lg:sticky lg:top-0">
-        <p className="mb-5 text-center text-sm font-medium text-muted">Vista previa</p>
+        <p className="mb-5 text-center text-sm font-medium text-muted">{t("Preview")}</p>
         <div className="flex min-w-0 justify-center">
           <CampaignPreview
             tab={previewTab}

@@ -6,6 +6,7 @@
  * Shows all campaigns as cards with toggle and delete.
  */
 
+import { useI18n } from "@/lib/i18n/provider";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -63,6 +64,7 @@ interface Campaign {
 }
 
 export default function CampaignsPage() {
+  const { t, label, locale } = useI18n();
   const router = useRouter();
   const [automations, setAutomations] = useState<Campaign[]>([]);
   const [accounts, setAccounts] = useState<AccountOption[]>([]);
@@ -243,7 +245,7 @@ export default function CampaignsPage() {
 
   async function deleteAutomation(id: string) {
     if (busyId) return;
-    if (!confirm("¿Eliminar esta campaña? No se puede deshacer.")) return;
+    if (!confirm(t("Delete this campaign? This cannot be undone."))) return;
     setBusyId(id);
     setError(null);
     try {
@@ -316,11 +318,9 @@ export default function CampaignsPage() {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="text-sm text-muted">
-            {filtered.length}
             {filtered.length !== automations.length
-              ? ` de ${automations.length}`
-              : ""}{" "}
-            campaña{automations.length !== 1 ? "s" : ""}
+              ? t("{count} of {total} campaigns", { count: filtered.length, total: automations.length })
+              : t(automations.length === 1 ? "{count} campaign" : "{count} campaigns", { count: automations.length })}
           </p>
         </div>
         <div className="flex flex-wrap items-end gap-3">
@@ -335,13 +335,13 @@ export default function CampaignsPage() {
             href="/campaigns/import"
             className="ui-button flex-1 sm:flex-none"
           >
-            Importar
+            {t("Import")}
           </Link>
           <Link
             href="/campaigns/new"
             className="ui-button ui-button-primary flex-1 sm:flex-none"
           >
-            Crear campaña
+            {t("New Campaign")}
           </Link>
         </div>
       </div>
@@ -352,13 +352,13 @@ export default function CampaignsPage() {
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Buscar campañas por nombre, palabra clave o mensaje…"
+            placeholder={t("Search campaigns by name, keyword, or message…")}
             className="ui-field"
           />
           <div className="inline-flex shrink-0 rounded-lg border border-border bg-background p-1">
             {(["all", "active", "paused"] as const).map((s) => (
               <button
-                key={{ all: "Todas", active: "Activas", paused: "Pausadas" }[s]}
+                key={s}
                 type="button"
                 onClick={() => setStatusFilter(s)}
                 aria-pressed={statusFilter === s}
@@ -368,7 +368,9 @@ export default function CampaignsPage() {
                     : "text-muted hover:text-foreground"
                 }`}
               >
-                {{ all: "Todas", active: "Activas", paused: "Pausadas" }[s]}
+                {locale === "es"
+                  ? { all: "Todas", active: "Activas", paused: "Pausadas" }[s]
+                  : label(s)}
               </button>
             ))}
           </div>
@@ -378,15 +380,15 @@ export default function CampaignsPage() {
       {/* Empty state */}
       {!error && automations.length === 0 && (
         <div className="panel rounded-xl p-8 text-center sm:py-20 sm:px-12">
-          <h3 className="text-lg font-semibold mb-2">Todavía no hay campañas</h3>
+          <h3 className="text-lg font-semibold mb-2">{t("No campaigns yet")}</h3>
           <p className="text-sm text-muted mb-6 max-w-sm mx-auto">
-            Crea tu primera campaña de comentarios a DM para convertir una publicación o reel en una conversación con resultados medibles.
+            {t("Create your first comment-to-DM campaign to turn a post or reel into a measurable conversation flow.")}
           </p>
           <Link
             href="/campaigns/new"
             className="ui-button ui-button-primary"
           >
-            Crear campaña
+            {t("Create Campaign")}
           </Link>
         </div>
       )}
@@ -394,7 +396,7 @@ export default function CampaignsPage() {
       {/* No matches for the current filter */}
       {automations.length > 0 && filtered.length === 0 && (
         <div className="panel rounded-xl p-8 text-center text-sm text-muted">
-          Ninguna campaña coincide con tu búsqueda.
+          {t("No campaigns match your search.")}
         </div>
       )}
 
@@ -427,13 +429,13 @@ export default function CampaignsPage() {
                       e.stopPropagation();
                       setPlayingVideo({ url: videoUrl, postUrl: auto.postUrl });
                     }}
-                    aria-label="Reproducir vista previa del reel"
+                    aria-label={t("Play reel preview")}
                     className="shrink-0"
                   >
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={thumbnails[auto.postId]}
-                      alt="Reel de la campaña"
+                      alt={t("Campaign reel")}
                       className="w-16 h-20 rounded-lg object-cover border border-border hover:border-border-hover"
                       onError={(e) => {
                         e.currentTarget.style.display = "none";
@@ -451,7 +453,7 @@ export default function CampaignsPage() {
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={thumbnails[auto.postId]}
-                      alt="Publicación de la campaña"
+                      alt={t("Campaign post")}
                       className="w-16 h-20 rounded-lg object-cover border border-border"
                       onError={(e) => {
                         e.currentTarget.style.display = "none";
@@ -473,21 +475,21 @@ export default function CampaignsPage() {
                         : "bg-zinc-500/10 text-muted"
                     }`}
                   >
-                    {auto.isActive ? "Activa" : "Pausada"}
+                    {auto.isActive ? t("Active") : t("Paused")}
                   </span>
                   {auto.pendingNextReel && (
                     <span className="shrink-0 rounded-full bg-warning/10 px-2 py-0.5 text-xs font-medium text-warning">
-                      Esperando el próximo reel
+                      {t("Waiting for next reel")}
                     </span>
                   )}
                   {auto.requireFollow && (
                     <span className="shrink-0 rounded-full bg-accent/10 px-2 py-0.5 text-xs font-medium text-accent">
-                      Requiere seguir la cuenta
+                      {t("Follow gate")}
                     </span>
                   )}
                   {auto.trackedLinks.length >= 2 && (
                     <span className="shrink-0 rounded-full bg-accent/10 px-2 py-0.5 text-xs font-medium text-accent">
-                      2 enlaces
+                      {t("2 links")}
                     </span>
                   )}
                 </div>
@@ -505,7 +507,7 @@ export default function CampaignsPage() {
                 </div>
 
                 {/* DM preview */}
-                <p className="text-sm text-muted truncate">&ldquo;{auto.dmMessage}&rdquo;</p>
+                <p className="text-sm text-muted truncate">&ldquo;{auto.dmMessage}{t("”")}</p>
 
                 {/* Tracked link sent */}
                 {auto.trackedLinks[0]?.trackedUrl && (
@@ -517,20 +519,20 @@ export default function CampaignsPage() {
                 {/* Stats */}
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mt-3 text-xs text-muted ui-tabular">
                   <span className="font-medium text-foreground">
-                    {auto._count.dmLogs} ejecuciones
+                    {auto._count.dmLogs} {t("runs")}
                   </span>
                   <span>·</span>
                   <span className="font-medium text-foreground">
-                    {auto.analytics.ctr}% CTR
+                    {auto.analytics.ctr}{t("% CTR")}
                   </span>
                   <span>·</span>
-                  <span>{auto.analytics.sent} enviados</span>
+                  <span>{auto.analytics.sent} {t("sent")}</span>
                   <span>·</span>
-                  <span>{auto.analytics.skipped} omitidos</span>
+                  <span>{auto.analytics.skipped} {t("skipped")}</span>
                   <span>·</span>
-                  <span>{auto.analytics.failed} fallidos</span>
+                  <span>{auto.analytics.failed} {t("failed")}</span>
                   <span>·</span>
-                  <span>{auto.analytics.clicks} clics</span>
+                  <span>{auto.analytics.clicks} {t("clicks")}</span>
                 </div>
 
                 {auto.analytics.topKeywords.length > 0 && (
@@ -558,7 +560,7 @@ export default function CampaignsPage() {
                     onClick={() => void copyReelUrl(auto)}
                     className="min-h-11 shrink-0 rounded-lg border border-border px-3 py-2 text-xs font-medium text-muted transition-colors hover:border-border-hover hover:text-foreground"
                   >
-                    {copiedId === auto.id ? "¡Copiado!" : "Copiar URL"}
+                    {copiedId === auto.id ? t("Copied!") : t("Copy URL")}
                   </button>
                 )}
                 {/* Toggle */}
@@ -594,7 +596,7 @@ export default function CampaignsPage() {
                     onClick={() =>
                       setMenuOpenId((cur) => (cur === auto.id ? null : auto.id))
                     }
-                    aria-label="Más acciones"
+                    aria-label={t("More actions")}
                     aria-expanded={menuOpenId === auto.id}
                     className="min-h-11 min-w-11 px-2 py-1 rounded text-lg leading-none text-muted hover:text-foreground"
                   >
@@ -612,7 +614,7 @@ export default function CampaignsPage() {
                           onClick={() => void duplicateAutomation(auto.id)}
                           className="block min-h-11 w-full px-3 py-2 text-left text-sm text-foreground hover:bg-surface-hover"
                         >
-                          Duplicar
+                          {t("Duplicate")}
                         </button>
                         <button
                           disabled={busyId !== null}
@@ -622,7 +624,7 @@ export default function CampaignsPage() {
                           }}
                           className="block min-h-11 w-full px-3 py-2 text-left text-sm text-error hover:bg-surface-hover"
                         >
-                          Eliminar
+                          {t("Delete")}
                         </button>
                       </div>
                     </>
@@ -653,7 +655,7 @@ export default function CampaignsPage() {
                   rel="noreferrer"
                   className="text-zinc-300 hover:text-white"
                 >
-                  Abrir en Instagram
+                  {t("Open on Instagram")}
                 </a>
               )}
               <button
@@ -661,7 +663,7 @@ export default function CampaignsPage() {
                 onClick={() => setPlayingVideo(null)}
                 className="text-zinc-300 hover:text-white"
               >
-                Cerrar
+                {t("Close")}
               </button>
             </div>
             <video

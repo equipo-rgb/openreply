@@ -15,6 +15,7 @@ const { mockPrisma, mockGetUserMedia, mockDecryptToken, mockAvisarASlack } = vi.
     automation: {
       findMany: vi.fn(),
       update: vi.fn(),
+      updateMany: vi.fn(),
     },
   },
   mockGetUserMedia: vi.fn(),
@@ -24,7 +25,8 @@ const { mockPrisma, mockGetUserMedia, mockDecryptToken, mockAvisarASlack } = vi.
 
 vi.mock("@/lib/db/client", () => ({ prisma: mockPrisma }));
 
-vi.mock("@/lib/meta/client", () => ({
+vi.mock("@/lib/meta/client", async (original) => ({
+  ...(await original<typeof import("@/lib/meta/client")>()),
   getUserMedia: mockGetUserMedia,
 }));
 
@@ -42,7 +44,16 @@ const AHORA = new Date("2026-09-28T12:00:00.000Z");
 const CADUCADA_CREATED_AT = new Date("2026-09-20T00:00:00.000Z"); // > 48h antes de AHORA
 
 function cuenta(id: string, username: string) {
-  return { id, username, accessToken: `token_${id}` };
+  return {
+    id,
+    username,
+    accessToken: `token_${id}`,
+    provider: "META",
+    metaLogin: "INSTAGRAM",
+    instagramId: `ig_${id}`,
+    workspaceId: "ws",
+    zernioAccountId: null,
+  };
 }
 
 function campanaViva(
@@ -88,6 +99,7 @@ beforeEach(() => {
   mockAvisarASlack.mockResolvedValue({ enviado: true });
   // Sin reeles ocupados por defecto.
   mockPrisma.automation.update.mockResolvedValue({});
+  mockPrisma.automation.updateMany.mockResolvedValue({ count: 1 });
 });
 
 afterEach(() => {
@@ -124,11 +136,11 @@ describe("attachPendingNextReels", () => {
 
     // La cuenta A revienta al escribir la asignación; la cuenta B debe
     // procesarse igual y engancharse a su reel.
-    mockPrisma.automation.update.mockImplementation(async (args: UpdateArgs) => {
+    mockPrisma.automation.updateMany.mockImplementation(async (args: UpdateArgs) => {
       if (args.where.id === "camp_A1") {
         throw new Error("conexión perdida con la base");
       }
-      return {};
+      return { count: 1 };
     });
 
     const result = await attachPendingNextReels();
@@ -136,8 +148,8 @@ describe("attachPendingNextReels", () => {
     expect(result.checked).toBe(2);
     expect(result.failedAccounts).toBe(1);
     // La campaña B sí se enganchó pese al fallo de la cuenta A.
-    expect(mockPrisma.automation.update).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: "camp_B1" } })
+    expect(mockPrisma.automation.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "camp_B1", pendingNextReel: true } })
     );
     expect(result.bound).toBe(1);
   });
@@ -193,6 +205,44 @@ describe("attachPendingNextReels", () => {
     expect(mockAvisarASlack).toHaveBeenCalledTimes(1);
     expect(result.failedAccounts).toBe(1);
     // El apagado falló, así que no debe contarse como caducada resuelta.
+    expect(result.expired).toBe(0);
+  });
+
+  it("no cuenta como enganchada una campaña que otro proceso ya enganchó", async () => {
+    const cuentaA = cuenta("acc_A", "cuenta_a");
+    mockPrisma.automation.findMany.mockImplementation(async (args: FindManyArgs = {}) =>
+      args?.where?.pendingNextReel === true ? [campanaViva("camp_1", "acc_A", cuentaA)] : []
+    );
+    mockGetUserMedia.mockResolvedValue([
+      {
+        id: "reel_1",
+        media_type: "VIDEO",
+        media_product_type: "REELS",
+        timestamp: "2026-09-28T11:30:00.000Z",
+        permalink: "https://instagram.com/reel/1",
+        caption: "Comenta PALABRA",
+      },
+    ]);
+    mockPrisma.automation.updateMany.mockResolvedValue({ count: 0 });
+
+    const result = await attachPendingNextReels();
+
+    expect(result).toEqual({ checked: 1, bound: 0, expired: 0, failedAccounts: 0 });
+  });
+
+  it("con caducar: false (el worker) no apaga ni avisa de una campaña vieja", async () => {
+    const cuentaA = cuenta("acc_A", "cuenta_a");
+    mockPrisma.automation.findMany.mockImplementation(async (args: FindManyArgs = {}) =>
+      args?.where?.pendingNextReel === true
+        ? [campanaCaducada("camp_vieja", "acc_A", cuentaA)]
+        : []
+    );
+    mockGetUserMedia.mockResolvedValue([]);
+
+    const result = await attachPendingNextReels({ caducar: false });
+
+    expect(mockAvisarASlack).not.toHaveBeenCalled();
+    expect(mockPrisma.automation.update).not.toHaveBeenCalled();
     expect(result.expired).toBe(0);
   });
 });

@@ -1,4 +1,4 @@
-import type { InstagramMedia } from "@/lib/meta/client";
+import type { InstagramMedia } from "@/lib/instagram/provider";
 import { matchKeywords } from "@/lib/utils/keyword-matcher";
 
 export type CampanaPendiente = {

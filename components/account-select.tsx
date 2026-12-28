@@ -1,5 +1,8 @@
 "use client";
 
+import { useI18n } from "@/lib/i18n/provider";
+
+
 export interface AccountOption {
   id: string;
   username: string;
@@ -20,19 +23,20 @@ export default function AccountSelect({
   value,
   onChange,
   includeAll = true,
-  label = "Cuenta de Instagram",
+  label,
 }: AccountSelectProps) {
+  const { t } = useI18n();
   return (
     <label className="flex flex-col gap-2 text-sm">
       <span className="ui-label">
-        {label}
+        {label ?? t("Instagram account")}
       </span>
       <select
         value={value}
         onChange={(event) => onChange(event.target.value)}
         className="ui-field min-w-0 sm:min-w-52"
       >
-        {includeAll && <option value="all">Todas las cuentas</option>}
+        {includeAll && <option value="all">{t("All accounts")}</option>}
         {accounts.map((account) => (
           <option key={account.id} value={account.id}>
             @{account.username}

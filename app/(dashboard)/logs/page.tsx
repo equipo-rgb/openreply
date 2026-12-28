@@ -6,6 +6,7 @@
  * Filterable, paginated table of DM logs.
  */
 
+import { useI18n } from "@/lib/i18n/provider";
 import { useEffect, useState, useCallback } from "react";
 import AccountSelect, { type AccountOption } from "@/components/account-select";
 import StatusBadge from "@/components/status-badge";
@@ -39,7 +40,18 @@ const STATUS_FILTERS = [
   "SKIPPED_DEDUP",
 ];
 
+// En la fila de filtros van en plural; en la etiqueta de cada DM, en singular.
+const FILTROS_ES: Record<string, string> = {
+  SENT: "Enviados",
+  FAILED: "Fallidos",
+  PENDING: "Pendientes",
+  SKIPPED_RATE_LIMIT: "Omitidos por frecuencia",
+  SKIPPED_PLAN_LIMIT: "Omitidos por límite del plan",
+  SKIPPED_DEDUP: "Duplicados omitidos",
+};
+
 export default function LogsPage() {
+  const { t, label, locale } = useI18n();
   const [logs, setLogs] = useState<DmLog[]>([]);
   const [pagination, setPagination] = useState<Pagination | null>(null);
   const [loading, setLoading] = useState(true);
@@ -124,14 +136,7 @@ export default function LogsPage() {
                 }
               `}
             >
-              {status === "ALL" ? "Todos" : ({
-                SENT: "Enviados",
-                FAILED: "Fallidos",
-                PENDING: "Pendientes",
-                SKIPPED_RATE_LIMIT: "Omitidos por frecuencia",
-                SKIPPED_PLAN_LIMIT: "Omitidos por límite del plan",
-                SKIPPED_DEDUP: "Duplicados omitidos",
-              } as Record<string, string>)[status]}
+              {(locale === "es" && FILTROS_ES[status]) || label(status)}
             </button>
           ))}
         </div>
@@ -152,12 +157,12 @@ export default function LogsPage() {
           <table className="w-full min-w-[760px] text-sm">
             <thead>
               <tr className="border-b border-border bg-background text-left">
-                <th className="px-4 py-4 text-xs font-medium text-muted sm:px-6">Autor</th>
-                <th className="px-4 py-4 text-xs font-medium text-muted sm:px-6">Comentario</th>
-                <th className="px-4 py-4 text-xs font-medium text-muted sm:px-6">Campaña</th>
-                <th className="px-4 py-4 text-xs font-medium text-muted sm:px-6">Cuenta</th>
-                <th className="px-4 py-4 text-xs font-medium text-muted sm:px-6">Estado</th>
-                <th className="px-4 py-4 text-xs font-medium text-muted sm:px-6">Fecha y hora</th>
+                <th className="px-4 py-4 text-xs font-medium text-muted sm:px-6">{t("Commenter")}</th>
+                <th className="px-4 py-4 text-xs font-medium text-muted sm:px-6">{t("Comment")}</th>
+                <th className="px-4 py-4 text-xs font-medium text-muted sm:px-6">{t("Campaign")}</th>
+                <th className="px-4 py-4 text-xs font-medium text-muted sm:px-6">{t("Account")}</th>
+                <th className="px-4 py-4 text-xs font-medium text-muted sm:px-6">{t("Status")}</th>
+                <th className="px-4 py-4 text-xs font-medium text-muted sm:px-6">{t("Time")}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
@@ -175,7 +180,7 @@ export default function LogsPage() {
               {!loading && !error && logs.length === 0 && (
                 <tr>
                   <td colSpan={6} className="px-4 py-12 text-center text-muted sm:px-6">
-                    No se han encontrado registros
+                    {t("No logs found")}
                   </td>
                 </tr>
               )}
@@ -200,7 +205,7 @@ export default function LogsPage() {
                       <StatusBadge status={log.status} />
                     </td>
                     <td className="px-4 py-5 text-muted whitespace-nowrap sm:px-6">
-                      {new Date(log.createdAt).toLocaleString("es-ES", {
+                      {new Date(log.createdAt).toLocaleString(locale, {
                         month: "short",
                         day: "numeric",
                         hour: "2-digit",
@@ -217,9 +222,11 @@ export default function LogsPage() {
         {pagination && pagination.totalPages > 1 && (
           <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 border-t border-border sm:px-6">
             <p className="text-xs text-muted">
-              Mostrando {(pagination.page - 1) * pagination.limit + 1}–
-              {Math.min(pagination.page * pagination.limit, pagination.total)} de{" "}
-              {pagination.total}
+              {t("Showing {start}–{end} of {total}", {
+                start: (pagination.page - 1) * pagination.limit + 1,
+                end: Math.min(pagination.page * pagination.limit, pagination.total),
+                total: pagination.total,
+              })}
             </p>
             <div className="flex items-center gap-2">
               <button
@@ -230,7 +237,7 @@ export default function LogsPage() {
                 }}
                 className="ui-button min-h-11 px-3 text-xs"
               >
-                Retroceder
+                {t("Previous")}
               </button>
               <span className="text-xs text-muted px-2">
                 {page} / {pagination.totalPages}
@@ -243,7 +250,7 @@ export default function LogsPage() {
                 }}
                 className="ui-button min-h-11 px-3 text-xs"
               >
-                Avanzar
+                {t("Next")}
               </button>
             </div>
           </div>

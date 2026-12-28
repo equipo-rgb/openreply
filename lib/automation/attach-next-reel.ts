@@ -1,6 +1,10 @@
 import { prisma } from "@/lib/db/client";
-import { getUserMedia, type InstagramMedia } from "@/lib/meta/client";
-import { decryptToken } from "@/lib/meta/oauth";
+import {
+  createInstagramContext,
+  getUserMedia,
+  hasInstagramCredentials,
+  type InstagramMedia,
+} from "@/lib/instagram/provider";
 import { avisarASlack } from "@/lib/ops/slack";
 import { repartirReeles, type CampanaPendiente } from "@/lib/automation/asignar-reel";
 
@@ -21,10 +25,16 @@ function caducidadHoras(): number {
 /**
  * Engancha cada campaña pendiente al reel que le toca.
  *
- * Fuera de la ruta HTTP y con el mismo nombre y sitio que en upstream
- * (`fc94438`), para que traer ese refactor sea un conflicto pequeño.
+ * Lo llaman dos procesos: el cron (cada 5 minutos, por HTTP, dentro de `web`) y
+ * el worker (en cada barrido de comentarios), que sirve de red si el cron cae.
+ *
+ * Solo el cron caduca campañas. `PENDING_NEXT_REEL_EXPIRY_HOURS` y las variables
+ * de Slack viven en `web`: el worker aplicaría el plazo por defecto y apagaría
+ * campañas antes de tiempo sin avisar a nadie. Por eso pasa `caducar: false`.
  */
-export async function attachPendingNextReels(): Promise<AttachNextReelResult> {
+export async function attachPendingNextReels({
+  caducar = true,
+}: { caducar?: boolean } = {}): Promise<AttachNextReelResult> {
   const pending = await prisma.automation.findMany({
     where: { pendingNextReel: true },
     orderBy: { createdAt: "asc" },
@@ -49,15 +59,15 @@ export async function attachPendingNextReels(): Promise<AttachNextReelResult> {
 
   for (const { account, automations } of byAccount.values()) {
     checked += automations.length;
-    if (!account?.accessToken) continue;
+    if (!account || !hasInstagramCredentials(account)) continue;
 
     // Todo el trabajo de esta cuenta va en un único try/catch: si algo revienta
     // a mitad (la llamada a Meta, una escritura en Prisma), esta cuenta se
     // apunta como fallo y el bucle sigue con las demás en vez de tirar el cron
     // entero y perderse el aviso de las que ya se han recorrido.
     try {
-      const token = decryptToken(account.accessToken);
-      const reeles: InstagramMedia[] = await getUserMedia(token, 25);
+      const context = await createInstagramContext(account);
+      const reeles: InstagramMedia[] = await getUserMedia({ context, limit: 25 });
 
       // Los reeles que ya son de otra campaña de esta cuenta: si no se excluyen,
       // una pasada posterior vuelve a repartir un reel que ya tiene dueño.
@@ -79,19 +89,22 @@ export async function attachPendingNextReels(): Promise<AttachNextReelResult> {
         reeles,
         postIdsOcupados: ocupados.map((o) => o.postId as string),
         ahora: new Date(),
-        caducidadHoras: caducidadHoras(),
+        caducidadHoras: caducar ? caducidadHoras() : Infinity,
       });
 
       for (const asignacion of asignaciones) {
-        await prisma.automation.update({
-          where: { id: asignacion.automationId },
+        // Condicionado a que siga pendiente: cron y worker pueden coincidir, y
+        // el segundo en llegar no debe pisar lo que ya enganchó el primero ni
+        // contar como suyo un enganche que no ha hecho.
+        const { count } = await prisma.automation.updateMany({
+          where: { id: asignacion.automationId, pendingNextReel: true },
           data: {
             postId: asignacion.postId,
             postUrl: asignacion.postUrl,
             pendingNextReel: false,
           },
         });
-        bound += 1;
+        bound += count;
       }
 
       if (caducadasCuenta.length > 0) {

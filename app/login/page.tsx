@@ -1,11 +1,15 @@
 import { EMAIL_PROVIDER_ID, signIn } from "@/lib/auth";
+import { getI18n } from "@/lib/i18n/server";
 import { getCampaignTemplate } from "@/lib/templates/campaign-templates";
 import { DemoNotice } from "@/components/demo-notice";
 
-export const metadata = {
-  title: "Entrar - OpenReply",
-  description: "Entra para gestionar campañas de comentarios a DM en Instagram.",
-};
+export async function generateMetadata() {
+  const { t } = await getI18n();
+  return {
+    title: t("Login - OpenReply"),
+    description: t("Sign in to manage Instagram comment-to-DM campaigns."),
+  };
+}
 
 export default async function LoginPage({
   searchParams,
@@ -16,6 +20,8 @@ export default async function LoginPage({
     template?: string;
   }>;
 }) {
+  const { t } = await getI18n();
+
   const params = await searchParams;
   const checkEmail = params.checkEmail === "1";
   const selectedTemplate = getCampaignTemplate(params.template);
@@ -42,8 +48,8 @@ export default async function LoginPage({
           </h1>
           <p className="text-muted text-sm leading-relaxed mt-2">
             {selectedTemplate
-              ? `Entra para usar la plantilla ${selectedTemplate.title}.`
-              : "Entra con tu correo y conecta tu cuenta profesional de Instagram."}
+              ? t("Sign in to use the {name} template.", { name: selectedTemplate.title })
+              : t("Sign in by email, then connect your Instagram professional account.")}
           </p>
         </div>
 
@@ -52,9 +58,7 @@ export default async function LoginPage({
         <div className="ui-glass rounded-2xl p-6 sm:p-8">
           {selectedTemplate && !checkEmail && (
             <div className="mb-5 rounded-lg border border-accent/20 bg-accent/10 p-4">
-              <p className="text-xs font-medium text-accent">
-                Plantilla seleccionada
-              </p>
+              <p className="text-xs font-medium text-accent">{t("Template selected")}</p>
               <p className="mt-2 text-sm font-semibold text-foreground">
                 {selectedTemplate.title}
               </p>
@@ -63,20 +67,16 @@ export default async function LoginPage({
 
           {checkEmail ? (
             <div className="text-center py-4">
-              <h2 className="text-lg font-semibold mb-2">Revisa tu correo</h2>
+              <h2 className="text-lg font-semibold mb-2">{t("Check your email")}</h2>
               <p className="text-sm text-muted">
-                Te hemos enviado un enlace de acceso seguro. Ábrelo en este dispositivo para
-                continuar.
+                {t("We sent you a secure sign-in link. Open it on this device to continue.")}
               </p>
             </div>
           ) : (
             <form action={sendMagicLink} className="space-y-5">
               <div className="space-y-2">
-                <label
-                  htmlFor="email"
-                  className="ui-label block"
-                >
-                  Correo de trabajo
+                <label htmlFor="email" className="ui-label block">
+                  {t("Work email")}
                 </label>
                 <input
                   id="email"
@@ -89,11 +89,8 @@ export default async function LoginPage({
                 />
               </div>
 
-              <button
-                type="submit"
-                className="ui-button ui-button-primary w-full"
-              >
-                Enviar enlace de acceso
+              <button type="submit" className="ui-button ui-button-primary w-full">
+                {t("Email me a magic link")}
               </button>
             </form>
           )}

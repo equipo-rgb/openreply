@@ -2,8 +2,8 @@ import { timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db/client";
-import { decryptToken } from "@/lib/meta/oauth";
-import { getUserMedia } from "@/lib/meta/client";
+import { createInstagramContext, getUserMedia } from "@/lib/instagram/provider";
+import { TRACKED_LINK_ORDER } from "@/lib/tracking/link-order";
 import { generateTrackedLinkSlug } from "@/lib/tracking/server";
 import { buildTrackedUrl } from "@/lib/tracking/message";
 import { generateReportShareSlug } from "@/lib/reports/share";
@@ -255,7 +255,10 @@ export async function POST(request: NextRequest) {
     }
   }
   if (data.postUrl) {
-    const media = await getUserMedia(decryptToken(account.accessToken), 50);
+    const media = await getUserMedia({
+      context: await createInstagramContext(account),
+      limit: 50,
+    });
     const found = findMediaByPermalink(media, data.postUrl);
     if (!found) {
       return NextResponse.json(
@@ -274,11 +277,13 @@ export async function POST(request: NextRequest) {
       ? [{ url: data.trackedDestinationUrl, label: "Primary campaign link" }]
       : []);
 
-  const trackedLinks = linksPedidos.map((link) => ({
+  // `position` es el orden de los botones del DM: el primero es el principal.
+  const trackedLinks = linksPedidos.map((link, position) => ({
     workspaceId: account.workspaceId,
     slug: generateTrackedLinkSlug(),
     label: link.label,
     destinationUrl: link.url,
+    position,
   }));
 
   const publicReplyList = data.publicReplyMessages.map((m) => m.trim()).filter(Boolean);
@@ -312,7 +317,7 @@ export async function POST(request: NextRequest) {
       reportShareSlug: generateReportShareSlug(),
       ...(trackedLinks.length > 0 ? { trackedLinks: { create: trackedLinks } } : {}),
     },
-    include: { trackedLinks: true },
+    include: { trackedLinks: { orderBy: TRACKED_LINK_ORDER } },
   });
 
   const primary = automation.trackedLinks[0];

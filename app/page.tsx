@@ -1,508 +1,556 @@
 import type { Metadata } from "next";
-import type { ReactNode } from "react";
-import Link from "next/link";
+import { zernioLink } from "@/lib/zernio-links";
+import {
+  GITHUB_URL,
+  SETUP_DOCS_URL,
+  ZERNIO_DOCS_URL,
+} from "@/components/site/github";
+import {
+  ArrowDownIcon,
+  ArrowUpRightIcon,
+  CheckIcon,
+  StarIcon,
+} from "@/components/site/icons";
+import {
+  DmBubbles,
+  DmPanel,
+  InboxList,
+  InstagramDm,
+  InstagramPost,
+} from "@/components/site/instagram";
+import { Carousel } from "@/components/site/carousel";
+import { Faq } from "@/components/site/faq";
+import { Reveal, TaglineReveal } from "@/components/site/reveal";
+import { SiteFooter, SiteHeader, siteClass } from "@/components/site/shell";
+import { SponsorCredit } from "@/components/site/sponsor";
 import { DemoNotice } from "@/components/demo-notice";
+import "./site.css";
 
 export const metadata: Metadata = {
   title: "OpenReply - Open source Instagram comment-to-DM automation",
   description:
-    "A free, self-hosted ManyChat alternative. Turn Instagram keyword comments into automatic private replies using the official Meta API.",
+    "A free, self-hosted ManyChat alternative. Turn Instagram keyword comments into automatic private replies. Connect through your own Meta app or optional paid provider Zernio.",
 };
 
-const GITHUB_URL = "https://github.com/diwenne/openreply";
-const SETUP_DOCS_URL =
-  "https://github.com/diwenne/openreply/blob/main/docs/setup.md";
-
-function formatStars(count: number): string {
-  if (count >= 1000) {
-    return `${(count / 1000).toFixed(1)}K`;
-  }
-  return count.toLocaleString();
-}
-
-const githubIconPath =
-  "M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0016 8c0-4.42-3.58-8-8-8z";
-
-const heroStats = [
-  { value: "24/7", label: "Comment monitoring" },
-  { value: "1", label: "DM per matched comment" },
-  { value: "0", label: "Scraping required" },
-];
-
-const flowSteps = [
+const faqs: Array<{ q: string; a: React.ReactNode }> = [
   {
-    eyebrow: "Connect",
-    title: "Link your Instagram professional account",
-    description:
-      "Sign in by email and connect Instagram once. No password sharing, no browser automation.",
+    q: "Is OpenReply free?",
+    a: "Yes. OpenReply is MIT-licensed software with no software subscription or seat limits. You pay for your own infrastructure and any optional services you choose, including Zernio.",
   },
   {
-    eyebrow: "Build",
-    title: "Pick a post, keywords, and the DM",
-    description:
-      "Create a campaign for a reel or post: the keyword to watch, the public reply, and the DM to send.",
+    q: "Can I use the public demo to send DMs?",
+    a: (
+      <>
+        No. Deploy your own instance first. The public demo shows the interface;
+        it is not a hosted automation service. The{" "}
+        <a href={SETUP_DOCS_URL}>setup guide</a> walks through both processes,
+        the databases, and your provider choice.
+      </>
+    ),
   },
   {
-    eyebrow: "Deliver",
-    title: "Replies go out through the official API",
-    description:
-      "Webhooks catch comments instantly and a polling sweep catches the ones Instagram never pushes, so nothing is missed. Every send is queued, rate-limited, and logged.",
-  },
-];
-
-const features = [
-  "Email magic-link sign-in",
-  "Multiple Instagram accounts",
-  "Encrypted tokens at rest",
-  "Webhook + polling reconciliation",
-  "Queue-backed delivery worker",
-  "Per-account rate limiting",
-  "Tracked links with click stats",
-  "DM logs with full status",
-  "No plan limits, fully self-hosted",
-];
-
-/* Static, faithful copies of the real Overview and Dashboard screens, built in
-   the app's own design tokens so what visitors see is what the app looks like. */
-
-function AppWindow({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="overflow-hidden rounded-lg border border-border bg-background shadow-2xl shadow-black/50">
-      <div className="flex items-center gap-2 border-b border-border bg-surface px-4 py-3">
-        <span className="h-2.5 w-2.5 rounded-full bg-border" />
-        <span className="h-2.5 w-2.5 rounded-full bg-border" />
-        <span className="h-2.5 w-2.5 rounded-full bg-border" />
-        <span className="ml-2 text-xs text-muted">{label}</span>
-      </div>
-      <div className="p-5">{children}</div>
-    </div>
-  );
-}
-
-function Stat({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded border border-border bg-surface p-4">
-      <p className="text-sm text-muted">{label}</p>
-      <p className="mt-1 text-2xl font-semibold text-foreground">{value}</p>
-    </div>
-  );
-}
-
-const overviewStats = [
-  ["Views", "847.2K"],
-  ["Reach", "612.4K"],
-  ["Likes", "38.1K"],
-  ["Comments", "4,204"],
-  ["Saved", "9,712"],
-  ["Shares", "2,340"],
-];
-
-const overviewPosts = [
-  ["Spring drop reel", "214.8K", "9.1K", "Apr 3"],
-  ["Restock haul", "88.4K", "5.2K", "Mar 28"],
-  ["Behind the studio", "51.3K", "3.4K", "Mar 21"],
-];
-
-function OverviewPreview() {
-  return (
-    <AppWindow label="app / overview">
-      <div className="flex items-end justify-between">
-        <div>
-          <h3 className="text-base font-semibold text-foreground">Overview</h3>
-          <p className="mt-1 text-xs text-muted">
-            Recent — 24 posts from @studio.store
-          </p>
-        </div>
-        <span className="rounded border border-border px-2 py-1 text-xs text-muted">
-          Last 50
-        </span>
-      </div>
-
-      <div className="mt-4 grid grid-cols-3 gap-3">
-        {overviewStats.map(([label, value]) => (
-          <Stat key={label} label={label} value={value} />
-        ))}
-      </div>
-
-      <div className="mt-4 rounded border border-border bg-surface p-4">
-        <div className="flex items-baseline justify-between">
-          <p className="text-sm font-semibold text-foreground">
-            Followers over time
-          </p>
-          <p className="text-xs text-muted">
-            48,210 <span className="text-success">+1,240</span> · 30d
-          </p>
-        </div>
-        <svg
-          viewBox="0 0 300 64"
-          preserveAspectRatio="none"
-          className="mt-3 h-16 w-full"
-          aria-hidden="true"
+    q: "Do I need Zernio?",
+    a: (
+      <>
+        No. Zernio is an optional paid connection provider and sponsor. It can
+        spare you setting up your own Meta app, while OpenReply still runs on
+        your infrastructure. The direct Meta path stays available.{" "}
+        <a
+          href={zernioLink({ placement: "landing-faq" })}
+          rel="sponsored noopener noreferrer"
+          target="_blank"
         >
-          <polyline
-            points="0,54 43,49 86,51 129,40 171,36 214,26 257,20 300,9"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            vectorEffect="non-scaling-stroke"
-            className="text-accent"
-          />
-        </svg>
-      </div>
-
-      <div className="mt-4 rounded border border-border bg-surface p-4">
-        <p className="text-sm font-semibold text-foreground">Posts</p>
-        <table className="mt-3 w-full text-sm">
-          <thead>
-            <tr className="border-b border-border text-left text-[11px] uppercase tracking-wide text-zinc-500">
-              <th className="pb-2 pr-3 font-medium">Post</th>
-              <th className="pb-2 px-3 text-right font-medium">Views</th>
-              <th className="pb-2 px-3 text-right font-medium">Likes</th>
-              <th className="pb-2 pl-3 text-right font-medium">Date</th>
-            </tr>
-          </thead>
-          <tbody>
-            {overviewPosts.map(([post, views, likes, date]) => (
-              <tr key={post} className="border-b border-border last:border-0">
-                <td className="py-2 pr-3 text-foreground">{post}</td>
-                <td className="py-2 px-3 text-right text-muted">{views}</td>
-                <td className="py-2 px-3 text-right text-muted">{likes}</td>
-                <td className="py-2 pl-3 text-right text-zinc-500">{date}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </AppWindow>
-  );
-}
-
-function MatchedCommentCard() {
-  return (
-    <div className="w-64 rounded-lg border border-border bg-surface p-4 shadow-2xl shadow-black/50">
-      <p className="text-xs text-muted">New comment</p>
-      <p className="mt-1 text-sm font-semibold text-foreground">@maya.co</p>
-      <p className="mt-1 text-sm text-muted">LINK please</p>
-      <div className="mt-3 border-t border-border pt-3">
-        <p className="text-xs text-muted">
-          Matched <span className="text-accent">GUIDE</span>
-        </p>
-        <p className="mt-1 text-sm font-medium text-success">
-          Queued private reply
-        </p>
-      </div>
-    </div>
-  );
-}
-
-const dashboardStats = [
-  ["Active Campaigns", "8"],
-  ["DMs Sent", "1,284"],
-  ["Skipped", "42"],
-  ["Failed", "3"],
-  ["Clicks", "356"],
-  ["CTR", "27.7%"],
+          Learn about Zernio
+        </a>
+        .
+      </>
+    ),
+  },
+  {
+    q: "Does it work with TikTok, Facebook, or WhatsApp?",
+    a: "No. OpenReply is built for Instagram only. It handles comments on posts and reels, direct messages, and text replies to Stories.",
+  },
+  {
+    q: "Which Instagram accounts can I connect?",
+    a: "Instagram Business and Creator accounts. Personal accounts are not supported. Connections use the official API, and Instagram’s platform policies still apply.",
+  },
+  {
+    q: "Are there differences between providers?",
+    a: (
+      <>
+        Yes. With Zernio, the post picker shows the latest 25 posts. Reporting
+        needs its analytics add-on and synced data, and follower snapshots can
+        be up to 24 hours old. Inbox previews are omitted when message direction
+        is unavailable; opening threads and replying are supported. Read the{" "}
+        <a href={ZERNIO_DOCS_URL}>provider guide</a> before choosing.
+      </>
+    ),
+  },
 ];
 
-const dashboardChart: [string, number][] = [
-  ["Mon", 42],
-  ["Tue", 68],
-  ["Wed", 51],
-  ["Thu", 94],
-  ["Fri", 120],
-  ["Sat", 86],
-  ["Sun", 73],
-];
-
-const dashboardActivity = [
-  ["@maya.co", "Product guide reply", "Sent", "text-success"],
-  ["@founder.ray", "Price request", "Sent", "text-success"],
-  ["@shop.ava", "Lead magnet", "Queued", "text-warning"],
-];
-
-function DashboardPreview() {
-  const maxDM = Math.max(...dashboardChart.map(([, n]) => n));
+export default function Home() {
   return (
-    <AppWindow label="app / dashboard">
-      <h3 className="text-base font-semibold text-foreground">Hello, Maya!</h3>
-      <p className="mt-1 text-xs text-muted">2 connected accounts · 340 contacts</p>
-
-      <div className="mt-4 grid grid-cols-3 gap-3">
-        {dashboardStats.map(([label, value]) => (
-          <Stat key={label} label={label} value={value} />
-        ))}
-      </div>
-
-      <div className="mt-4 rounded border border-border bg-surface p-4">
-        <p className="text-sm font-semibold text-foreground">DMs — Last 7 Days</p>
-        <div className="mt-4 flex h-32 items-end gap-2">
-          {dashboardChart.map(([day, n]) => (
-            <div key={day} className="flex flex-1 flex-col items-center gap-2">
-              <span className="text-[10px] text-muted">{n}</span>
-              <div
-                className="w-full rounded-sm bg-accent"
-                style={{ height: `${Math.max((n / maxDM) * 100, 4)}%` }}
-              />
-              <span className="text-[10px] text-zinc-500">{day}</span>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      <div className="mt-4 rounded border border-border bg-surface p-4">
-        <p className="text-sm font-semibold text-foreground">Recent Activity</p>
-        <div className="mt-3 space-y-2">
-          {dashboardActivity.map(([user, automation, status, color]) => (
-            <div
-              key={user}
-              className="flex items-center justify-between gap-3 border-b border-border py-2 text-sm last:border-0"
-            >
-              <span className="truncate text-foreground">{user}</span>
-              <span className="truncate text-muted">{automation}</span>
-              <span className={`text-sm ${color}`}>{status}</span>
-            </div>
-          ))}
-        </div>
-      </div>
-    </AppWindow>
-  );
-}
-
-async function getGitHubStars(): Promise<number | null> {
-  try {
-    const res = await fetch("https://api.github.com/repos/diwenne/openreply", {
-      headers: { Accept: "application/vnd.github+json" },
-      next: { revalidate: 3600 },
-    });
-    if (!res.ok) return null;
-    const data = (await res.json()) as { stargazers_count?: number };
-    return typeof data.stargazers_count === "number" ? data.stargazers_count : null;
-  } catch {
-    return null;
-  }
-}
-
-export default async function Home() {
-  const stars = await getGitHubStars();
-  return (
-    <main className="min-h-screen bg-white text-zinc-900">
+    <div id="top" className={siteClass}>
+      <a className="skip button-sm" href="#main">
+        Skip to content
+      </a>
       <DemoNotice variant="banner" />
-
-      <header className="sticky top-0 z-40 border-b border-zinc-200 bg-white">
-        <div className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between px-5 sm:px-6 lg:px-8">
-          <Link href="/" className="flex items-center gap-3" aria-label="OpenReply home">
-            <span className="text-lg font-bold text-zinc-900">OpenReply</span>
-          </Link>
-
-          <div className="flex items-center gap-4">
-            <a
-              href={GITHUB_URL}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-2 text-sm font-semibold text-zinc-600 transition hover:text-zinc-900"
-              aria-label="View OpenReply on GitHub"
-            >
-              <svg viewBox="0 0 16 16" aria-hidden="true" className="h-4 w-4 fill-current">
-                <path d={githubIconPath} />
-              </svg>
-              {stars !== null && <span>{formatStars(stars)}</span>}
-            </a>
-            <Link
-              href="/login"
-              className="inline-flex items-center justify-center gap-2 bg-orange-500 px-4 py-2 text-sm font-bold text-white transition hover:bg-orange-600"
-            >
-              Get started
-            </Link>
-          </div>
-        </div>
-      </header>
-
-      <section className="mx-auto grid w-full max-w-6xl items-center gap-10 px-5 pb-16 pt-12 sm:px-6 sm:pt-18 lg:grid-cols-[0.95fr_1.05fr] lg:px-8 lg:pb-24">
-        <div className="max-w-3xl">
-          <div className="inline-flex items-center gap-2 border border-zinc-200 bg-white px-3 py-2 text-sm font-semibold text-zinc-600">
-            Open source · Official Meta API
-          </div>
-
-          <h1 className="mt-7 text-balance text-5xl font-black leading-[1.02] text-zinc-900 sm:text-6xl lg:text-7xl">
-            Make every comment start the right DM
+      <SiteHeader />
+      <main id="main">
+        {/* Hero */}
+        <section className="wrap hero">
+          <h1 className="heading-1">
+            Turn Instagram comments
+            <br className="desktop-break" /> into private replies.
           </h1>
-
-          <p className="mt-6 max-w-2xl text-lg leading-8 text-zinc-600">
-            Open-sourced ManyChat. When someone comments your keyword on a post
-            or reel, they get your DM a second later. Free, self-hosted, and
-            built on the official Instagram API.
+          <p className="hero-sub body-3">
+            When someone comments a keyword on your post or reel, OpenReply
+            sends them a DM automatically. Free, open source, self-hosted.
           </p>
-
-          <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-            <Link
-              href="/login"
-              className="inline-flex items-center justify-center gap-2 bg-orange-500 px-6 py-3 text-sm font-bold text-white transition hover:bg-orange-600"
-            >
-              Get started
-            </Link>
-            <a
-              href="#how"
-              className="inline-flex items-center justify-center border border-zinc-200 bg-white px-6 py-3 text-sm font-bold text-zinc-900 transition hover:border-zinc-300 hover:bg-zinc-100"
-            >
-              See how it works
+          <div className="hero-actions">
+            <a className="btn btn-primary btn-lg button-md" href={SETUP_DOCS_URL}>
+              Set up OpenReply <ArrowUpRightIcon />
+            </a>
+            <a className="link button-sm" href="#how">
+              See how it works <ArrowDownIcon />
             </a>
           </div>
-
-          <dl className="mt-10 grid max-w-xl grid-cols-3 gap-3">
-            {heroStats.map((stat) => (
-              <div key={stat.label} className="border border-zinc-200 bg-zinc-50 p-4">
-                <dt className="text-2xl font-black text-zinc-900">{stat.value}</dt>
-                <dd className="mt-1 text-xs leading-5 text-zinc-500">{stat.label}</dd>
-              </div>
-            ))}
-          </dl>
-        </div>
-
-        <div className="relative">
-          <OverviewPreview />
-          <div className="absolute -bottom-8 -left-6 hidden lg:block">
-            <MatchedCommentCard />
-          </div>
-        </div>
-      </section>
-
-      <section id="how" className="mx-auto w-full max-w-6xl px-5 py-20 sm:px-6 lg:px-8">
-        <div className="grid gap-10 lg:grid-cols-[0.82fr_1.18fr] lg:items-center">
-          <div>
-            <p className="text-sm font-bold uppercase text-orange-600">How it works</p>
-            <h2 className="mt-3 text-4xl font-black leading-tight text-zinc-900 sm:text-5xl">
-              A comment in, a DM out
-            </h2>
-            <p className="mt-5 text-base leading-8 text-zinc-600">
-              Three steps. Connect an account, build a campaign, and let it run.
-              The webhook handles it live and the poll sweeps up whatever the
-              webhook misses.
-            </p>
-          </div>
-
-          <div className="grid gap-4">
-            {flowSteps.map((step) => (
-              <article
-                key={step.title}
-                className="grid gap-4 border border-zinc-200 bg-zinc-50 p-5 sm:grid-cols-[120px_1fr]"
-              >
-                <p className="text-sm font-bold text-orange-600">{step.eyebrow}</p>
-                <div>
-                  <h3 className="text-xl font-bold text-zinc-900">{step.title}</h3>
-                  <p className="mt-2 text-sm leading-6 text-zinc-600">{step.description}</p>
-                </div>
-              </article>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      <section className="border-y border-zinc-200 bg-zinc-50 py-20">
-        <div className="mx-auto grid w-full max-w-6xl gap-10 px-5 sm:px-6 lg:grid-cols-[1.08fr_0.92fr] lg:px-8 lg:items-center">
-          <DashboardPreview />
-
-          <div>
-            <p className="text-sm font-bold uppercase text-orange-600">The dashboard</p>
-            <h2 className="mt-3 text-4xl font-black leading-tight text-zinc-900 sm:text-5xl">
-              See exactly what happened
-            </h2>
-            <p className="mt-5 text-base leading-8 text-zinc-600">
-              Every comment event is traceable: queued, matched, sent, skipped,
-              failed, or rate-limited. No black box.
-            </p>
-          </div>
-        </div>
-      </section>
-
-      <section id="features" className="mx-auto w-full max-w-6xl px-5 py-20 sm:px-6 lg:px-8">
-        <div className="max-w-2xl">
-          <p className="text-sm font-bold uppercase text-orange-600">What&rsquo;s included</p>
-          <h2 className="mt-3 text-4xl font-black leading-tight text-zinc-900 sm:text-5xl">
-            Everything, no tiers
-          </h2>
-          <p className="mt-5 text-base leading-8 text-zinc-600">
-            It is self-hosted and open source, so there is nothing to unlock. You
-            run it, you own it.
-          </p>
-        </div>
-
-        <div className="mt-10 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {features.map((feature) => (
-            <div
-              key={feature}
-              className="border border-zinc-200 bg-zinc-50 p-4 text-sm font-semibold text-zinc-700"
-            >
-              {feature}
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <section className="mx-auto w-full max-w-6xl px-5 pb-20 sm:px-6 lg:px-8">
-        <div className="grid gap-8 border border-orange-200 bg-orange-50 p-6 sm:p-10 lg:grid-cols-[1fr_auto] lg:items-center">
-          <div>
-            <h2 className="max-w-3xl text-4xl font-black leading-tight text-zinc-900 sm:text-5xl">
-              Turn your next reel&rsquo;s comments into DMs
-            </h2>
-            <p className="mt-4 text-base text-zinc-600">
-              Free and open source. Star it if it saves you a subscription.
-            </p>
-            <p className="mt-3 text-sm leading-6 text-zinc-600">
-              <span className="font-bold text-zinc-900">
-                On your own deployment, not this one.
-              </span>{" "}
-              Clone the repo and follow the{" "}
-              <a
-                href={SETUP_DOCS_URL}
-                target="_blank"
-                rel="noreferrer"
-                className="font-bold text-orange-700 underline underline-offset-2 transition hover:text-orange-800"
-              >
-                setup guide
-              </a>{" "}
-              — a Meta app and a domain of your own are required before anything
-              sends.
-            </p>
-          </div>
-          <div className="flex flex-col gap-3 sm:flex-row lg:flex-col">
-            <Link
-              href="/login"
-              className="inline-flex items-center justify-center gap-2 bg-orange-500 px-6 py-3 text-sm font-bold text-white transition hover:bg-orange-600"
-            >
-              Get started
-            </Link>
-            <a
-              href={GITHUB_URL}
-              className="inline-flex items-center justify-center border border-zinc-200 bg-white px-6 py-3 text-sm font-bold text-zinc-900 transition hover:border-zinc-300 hover:bg-zinc-100"
-            >
-              View on GitHub
-            </a>
-          </div>
-        </div>
-      </section>
-
-      <footer className="border-t border-zinc-200 py-8">
-        <div className="mx-auto flex w-full max-w-7xl items-center justify-between px-5 text-sm text-zinc-500 sm:px-6 lg:px-8">
-          <span className="font-semibold text-zinc-600">OpenReply</span>
-          <a
-            href={GITHUB_URL}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-2 transition hover:text-zinc-900"
-          >
-            <svg
-              viewBox="0 0 16 16"
-              aria-hidden="true"
-              className="h-4 w-4 fill-current"
-            >
-              <path d={githubIconPath} />
-            </svg>
-            {stars !== null && <span>{formatStars(stars)}</span>}
+          <a className="hero-stars body-5" href={GITHUB_URL}>
+            <StarIcon />
+            The most starred open source ManyChat alternative on GitHub
           </a>
-        </div>
-      </footer>
-    </main>
+          <div className="hero-sponsor">
+            <SponsorCredit placement="landing-hero" />
+          </div>
+
+          <div
+            className="stage"
+            role="group"
+            aria-label="A comment on an Instagram post becomes a private DM"
+          >
+            <Carousel className="stage-track" label="Comment and reply">
+              <div className="stage-col stage-col-left">
+                <div className="stage-wrap">
+                  <InstagramPost />
+                </div>
+                <div className="stage-cap">
+                  <span className="stage-chip caption-4">
+                    Keyword <code>GUIDE</code> matched
+                  </span>
+                </div>
+              </div>
+              <div className="stage-mid">
+                <span className="stage-chip caption-4">
+                  Keyword <code>GUIDE</code> matched
+                </span>
+                <span className="stage-line" aria-hidden="true" />
+                <span className="stage-chip caption-4">Private reply</span>
+                <span className="stage-note caption-5">
+                  Sent through the official Instagram API
+                </span>
+              </div>
+              <div className="stage-col stage-col-right">
+                <div className="stage-wrap">
+                  <InstagramDm />
+                </div>
+                <div className="stage-cap">
+                  <span className="stage-chip caption-4">Private reply</span>
+                  <span className="stage-note caption-5">
+                    Sent through the official Instagram API
+                  </span>
+                </div>
+              </div>
+            </Carousel>
+          </div>
+
+          <p className="hero-support caption-4">
+            Instagram only. Works with Business and Creator accounts, on post
+            and reel comments, DMs, and Story replies.
+          </p>
+          <ul className="hero-proof">
+            <li>MIT licensed</li>
+            <li>Official Instagram API</li>
+            <li>No password sharing</li>
+            <li>Your campaigns, in your database</li>
+          </ul>
+        </section>
+
+        {/* Tagline reveal */}
+        <section className="tagline wrap" aria-label="What OpenReply does">
+          <TaglineReveal
+            lines={[
+              "Someone comments GUIDE.",
+              "The link is in their inbox",
+              "before they scroll to the next post.",
+            ]}
+          />
+        </section>
+
+        {/* How it works */}
+        <section id="how" className="section wrap" style={{ scrollMarginTop: 96 }}>
+          <Reveal className="section-head">
+            <h2 className="heading-4">How it works</h2>
+            <p className="body-3">
+              Send a product link or your latest guide when someone comments.
+              You decide what starts the conversation and what happens next.
+            </p>
+          </Reveal>
+          <div className="steps">
+            <Reveal className="step">
+              <div className="step-visual">
+                <div className="app-provider">
+                  <div className="on">
+                    <p className="title-5">Zernio</p>
+                    <p className="caption-5 muted">Managed connection</p>
+                  </div>
+                  <div>
+                    <p className="title-5">Your Meta app</p>
+                    <p className="caption-5 muted">Direct connection</p>
+                  </div>
+                </div>
+                <div className="app-card">
+                  <div className="app-row">
+                    <span className="app-avatar caption-3">S</span>
+                    <div>
+                      <span className="title-4">@sunday.studio</span>
+                      <span className="caption-5 sub">Instagram Business</span>
+                    </div>
+                    <span className="app-pill app-pill-ok caption-4">
+                      <CheckIcon /> Connected
+                    </span>
+                  </div>
+                </div>
+              </div>
+              <div className="step-text">
+                <h3 className="heading-6">1. Connect your account</h3>
+                <p className="body-6">
+                  Choose Zernio or your own Meta app, then connect an Instagram
+                  Business or Creator account.
+                </p>
+              </div>
+            </Reveal>
+            <Reveal className="step" delay={80}>
+              <div className="step-visual">
+                <div className="app-card">
+                  <div className="app-row">
+                    <span className="app-thumb" aria-hidden="true">
+                      <i />
+                    </span>
+                    <div>
+                      <span className="title-4">Campaign: New drop</span>
+                      <span className="caption-5 sub">@sunday.studio</span>
+                    </div>
+                  </div>
+                  <div>
+                    <p className="app-label">Keywords</p>
+                    <div className="app-chips">
+                      <span className="app-chip">GUIDE</span>
+                      <span className="app-chip">LINK</span>
+                    </div>
+                  </div>
+                  <div>
+                    <p className="app-label">Private reply</p>
+                    <div className="app-field caption-2">
+                      Hey {"{username}"}! Here’s the link 👇
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div className="step-text">
+                <h3 className="heading-6">2. Set up a campaign</h3>
+                <p className="body-6">
+                  Pick a post or reel, add keywords, and write the private
+                  reply. Add a public reply or tracked link buttons if you need
+                  them.
+                </p>
+              </div>
+            </Reveal>
+            <Reveal className="step" delay={160}>
+              <div className="step-visual">
+                <div className="app-card log-table">
+                  {[
+                    ["maya.creates", "GUIDE! need this", "Sent", "ok"],
+                    ["jordan.wells", "GUIDE please", "Sent", "ok"],
+                    ["tessa.lin", "Love this", "Skipped", "warn"],
+                    ["rafael.n", "GUIDE", "Retrying", "warn"],
+                  ].map(([name, text, status, tone]) => (
+                    <div key={name} className="log-row">
+                      <div>
+                        <strong className="title-4">{name}</strong>
+                        <span className="caption-5 sub">{text}</span>
+                      </div>
+                      <span
+                        className={`app-pill caption-4 ${
+                          tone === "ok" ? "app-pill-ok" : "app-pill-warn"
+                        }`}
+                      >
+                        {status}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div className="step-text">
+                <h3 className="heading-6">3. OpenReply handles the rest</h3>
+                <p className="body-6">
+                  Incoming events trigger your campaigns. A background worker
+                  queues, rate-limits, and logs each send, with retries and
+                  comment reconciliation.
+                </p>
+              </div>
+            </Reveal>
+          </div>
+        </section>
+
+        {/* Features */}
+        <section
+          id="features"
+          className="section wrap"
+          style={{ scrollMarginTop: 96, paddingTop: 16 }}
+        >
+          <Reveal className="section-head">
+            <h2 className="heading-4">Features</h2>
+          </Reveal>
+          <Carousel className="bento" label="Features">
+            <Reveal className="cell cell-a">
+              <div className="cell-visual cell-visual-split">
+                <DmPanel>
+                  <DmBubbles variant="buttons" />
+                </DmPanel>
+                <DmPanel>
+                  <DmBubbles variant="follow" />
+                </DmPanel>
+              </div>
+              <div className="cell-text">
+                <h3 className="heading-6">Custom reply messages</h3>
+                <p className="body-6">
+                  Write your own messages, personalize with a username, and use
+                  up to two tracked link buttons.
+                </p>
+              </div>
+            </Reveal>
+            <Reveal className="cell cell-b" delay={80}>
+              <div className="cell-visual">
+                <DmPanel>
+                  <DmBubbles variant="story" />
+                </DmPanel>
+              </div>
+              <div className="cell-text">
+                <h3 className="heading-6">Multiple triggers</h3>
+                <p className="body-6">
+                  Trigger campaigns from post comments, incoming DMs, and text
+                  replies to Stories.
+                </p>
+              </div>
+            </Reveal>
+            <Reveal className="cell cell-c">
+              <div className="cell-visual">
+                <InboxList />
+              </div>
+              <div className="cell-text">
+                <h3 className="heading-6">Inbox</h3>
+                <p className="body-6">
+                  Read conversations and reply from OpenReply, within
+                  Instagram’s messaging window.
+                </p>
+              </div>
+            </Reveal>
+            <Reveal className="cell cell-d" delay={80}>
+              <div className="cell-visual cell-visual-split">
+                <div className="app-card log-table" style={{ width: "100%" }}>
+                  {[
+                    ["Sent", "maya.creates", "9:41 AM", "ok"],
+                    ["Skipped", "Not a keyword match", "9:38 AM", "warn"],
+                    ["Failed", "Outside the 24 hour window", "9:12 AM", "bad"],
+                    ["Sent", "jordan.wells", "9:09 AM", "ok"],
+                  ].map(([status, detail, time, tone], i) => (
+                    <div key={i} className="log-row">
+                      <div>
+                        <strong className="title-4">{detail}</strong>
+                        <span className="caption-5 sub">{time}</span>
+                      </div>
+                      <span
+                        className={`app-pill caption-4 ${
+                          tone === "ok"
+                            ? "app-pill-ok"
+                            : tone === "warn"
+                              ? "app-pill-warn"
+                              : "app-pill-bad"
+                        }`}
+                      >
+                        {status}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+                <div className="app-card" style={{ width: "100%" }}>
+                  <div className="app-row">
+                    <p className="app-label" style={{ margin: 0, flex: 1 }}>
+                      Tracked links
+                    </p>
+                    <span className="caption-5 muted">Campaign: New drop</span>
+                  </div>
+                  {[
+                    ["Shop the new drop", "Button 1", "128", "9.4%"],
+                    ["Read the guide", "Button 2", "47", "3.5%"],
+                  ].map(([label, button, clicks, ctr]) => (
+                    <div key={label} className="log-row">
+                      <div>
+                        <strong className="title-4">{label}</strong>
+                        <span className="caption-5 sub">{button}</span>
+                      </div>
+                      <div className="stat">
+                        <strong className="title-4">{clicks} clicks</strong>
+                        <span className="caption-5 sub">{ctr} CTR</span>
+                      </div>
+                    </div>
+                  ))}
+                  <p className="caption-5 muted">1,362 private replies sent</p>
+                </div>
+              </div>
+              <div className="cell-text">
+                <h3 className="heading-6">Delivery logs</h3>
+                <p className="body-6">
+                  See sent, skipped, and failed messages, with reasons. Follow
+                  tracked link clicks back to a campaign.
+                </p>
+              </div>
+            </Reveal>
+          </Carousel>
+        </section>
+
+        {/* Open source */}
+        <section className="section wrap" style={{ paddingTop: 16 }}>
+          <Reveal className="band">
+            <div>
+              <h2 className="heading-4">Open code you can inspect.</h2>
+              <p className="body-6">
+                OpenReply owns the campaigns, keyword matching, queues, retries,
+                logs, and inbox. Your connection provider handles the Instagram
+                API.
+              </p>
+              <a href={GITHUB_URL} className="link button-sm">
+                Explore the source <ArrowUpRightIcon />
+              </a>
+            </div>
+            <div className="runtime">
+              <div>
+                <span className="mono">Web app</span>
+                <strong className="body-2">Next.js + React</strong>
+                <span>Dashboard & incoming events</span>
+              </div>
+              <div>
+                <span className="mono">Background worker</span>
+                <strong className="body-2">Node.js + BullMQ</strong>
+                <span>Queued delivery & reconciliation</span>
+              </div>
+              <div>
+                <span className="mono">Your data</span>
+                <strong className="body-2">PostgreSQL + Redis</strong>
+                <span>Campaigns, accounts, logs & queue</span>
+              </div>
+            </div>
+          </Reveal>
+        </section>
+
+        {/* Setup */}
+        <section id="setup" className="section wrap" style={{ scrollMarginTop: 96, paddingTop: 16 }}>
+          <Reveal className="section-head">
+            <h2 className="heading-4">Self-host OpenReply. Choose your connection.</h2>
+            <p className="body-3">
+              Both options need your own web app, background worker, PostgreSQL,
+              and Redis. OpenReply is free software; hosting and provider costs
+              are separate.
+            </p>
+          </Reveal>
+          <div className="providers">
+            <Reveal className="provider provider-rec">
+              <h3 className="heading-6">Connect with Zernio</h3>
+              <span className="provider-tag caption-5">
+                Recommended for simpler setup
+              </span>
+              <p className="body-6">
+                Use Zernio’s managed Instagram connection instead of creating
+                and reviewing your own Meta app. Save an API key in Settings,
+                choose a profile, and connect your account.
+              </p>
+              <ul className="body-6">
+                <li>No Meta app secrets to configure in OpenReply</li>
+                <li>OpenReply registers the webhook for you</li>
+                <li>Optional paid service and project sponsor</li>
+              </ul>
+              <div className="provider-links">
+                <a
+                  className="link button-sm"
+                  href={zernioLink({ placement: "landing-setup" })}
+                  rel="sponsored noopener noreferrer"
+                  target="_blank"
+                >
+                  Explore Zernio <ArrowUpRightIcon />
+                </a>
+                <a className="link-strong caption-5" href={ZERNIO_DOCS_URL}>
+                  Read setup & feature limits
+                </a>
+              </div>
+            </Reveal>
+            <Reveal className="provider" delay={80}>
+              <h3 className="heading-6">Use your own Meta app</h3>
+              <span className="provider-tag caption-5">Direct connection</span>
+              <p className="body-6">
+                Connect directly through Meta. Create your app, configure
+                Instagram Login and webhooks, and manage platform credentials
+                yourself.
+              </p>
+              <ul className="body-6">
+                <li>Bring your own Meta app and secrets</li>
+                <li>Handle App Review where required</li>
+                <li>No Zernio account or subscription needed</li>
+              </ul>
+              <div className="provider-links">
+                <a className="link button-sm" href={`${SETUP_DOCS_URL}#the-meta-app`}>
+                  Follow the direct Meta guide <ArrowUpRightIcon />
+                </a>
+              </div>
+            </Reveal>
+          </div>
+          <p className="setup-note caption-5">
+            Instagram’s account requirements, permissions, messaging windows,
+            and rate limits apply with either provider. Existing accounts are
+            never automatically migrated.
+          </p>
+        </section>
+
+        {/* FAQ */}
+        <section className="section wrap" style={{ paddingTop: 16 }}>
+          <div className="faq">
+            <Reveal>
+              <h2 className="heading-4">FAQ</h2>
+            </Reveal>
+            <Reveal delay={80}>
+              <Faq items={faqs} />
+            </Reveal>
+          </div>
+        </section>
+
+        {/* Closing */}
+        <section className="closing wrap">
+          <Reveal>
+            <h2 className="heading-3">Set up your first campaign</h2>
+            <p className="body-3">
+              Clone it, connect Instagram, and write your first reply.
+            </p>
+            <div className="hero-actions">
+              <a className="btn btn-primary btn-lg button-md" href={SETUP_DOCS_URL}>
+                Set up OpenReply <ArrowUpRightIcon />
+              </a>
+              <a className="link button-sm" href={GITHUB_URL}>
+                Star on GitHub <ArrowUpRightIcon />
+              </a>
+            </div>
+          </Reveal>
+        </section>
+      </main>
+      <SiteFooter />
+    </div>
   );
 }

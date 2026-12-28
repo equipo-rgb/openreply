@@ -23,6 +23,7 @@ export function getRedisConnection(): Redis {
 export type CommentSource = "WEBHOOK" | "POLLING";
 
 export interface ProcessCommentJob {
+  accountConnectionId?: string;
   instagramAccountId: string;
   commentId: string;
   commentText: string;
@@ -33,6 +34,9 @@ export interface ProcessCommentJob {
   // from. Campaigns are bound to that post, so both ids have to be matched.
   originalMediaId?: string;
   requeueAttempt?: number;
+  // Set when pacing (COMMENT_DM_MAX_PER_HOUR) held the comment: the send slot
+  // it was scheduled for, in ms since epoch. Arriving at it sends right away.
+  slotAt?: number;
   // Which path enqueued this comment. It is not copied to ProcessedComment or
   // used for reconciliation dedup.
   source?: CommentSource;
@@ -40,17 +44,26 @@ export interface ProcessCommentJob {
 
 // Delivered when a user taps an opening DM's button — carries the reveal target.
 export interface ProcessPostbackJob {
+  accountConnectionId?: string;
   instagramAccountId: string;
   userId: string;
   payload: string;
   mid?: string;
   fallback?: boolean;
+  // Set on the delayed second pass of a follow-gate check. Instagram does not
+  // report a brand-new follow immediately, so the first `false` is re-checked
+  // later instead of rejecting the tap outright.
+  followRecheck?: boolean;
+  // How many delayed re-checks have run, counting this one. Absent on jobs
+  // queued before re-checks were counted, where `followRecheck` meant one.
+  followRecheckAttempt?: number;
 }
 
 // Scheduled after the link is delivered, to send the appreciation follow-up.
 // Enqueued with a delay (followUpDelayMinutes) so it can fire later, not just
 // immediately.
 export interface ProcessFollowUpJob {
+  accountConnectionId?: string;
   instagramAccountId: string;
   userId: string;
   automationId: string;
@@ -60,6 +73,7 @@ export interface ProcessFollowUpJob {
 // An inbound DM from a user. Campaigns with `dmTriggerEnabled` whose keywords
 // match the text reply to the sender.
 export interface ProcessMessageJob {
+  accountConnectionId?: string;
   instagramAccountId: string;
   messageId: string;
   messageText: string;

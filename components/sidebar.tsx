@@ -6,18 +6,21 @@
  * Text-only nav with active state and workspace section.
  */
 
+import LanguageSwitcher from "@/components/language-switcher";
+import { useI18n } from "@/lib/i18n/provider";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 const navItems = [
-  { label: "Panel", href: "/dashboard" },
-  { label: "Resumen", href: "/overview" },
-  { label: "Bandeja de entrada", href: "/inbox" },
-  { label: "Campañas", href: "/campaigns" },
-  { label: "Registro de DMs", href: "/logs" },
-  { label: "Ajustes", href: "/settings" },
-  { label: "Diagnóstico", href: "/diagnostics" },
-];
+  { label: "Dashboard", href: "/dashboard" },
+  { label: "Overview", href: "/overview" },
+  { label: "Inbox", href: "/inbox" },
+  { label: "Campaigns", href: "/campaigns" },
+  { label: "DM Logs", href: "/logs" },
+  { label: "Settings", href: "/settings" },
+  { label: "API & MCP", href: "/integrations" },
+  { label: "Diagnostics", href: "/diagnostics" },
+] as const;
 
 interface SidebarProps {
   isOpen: boolean;
@@ -32,6 +35,7 @@ export default function Sidebar({
   onClose,
   workspaceName,
 }: SidebarProps) {
+  const { t } = useI18n();
   const pathname = usePathname();
 
   return (
@@ -91,15 +95,16 @@ export default function Sidebar({
                 `}
               >
                 <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${isActive ? "bg-accent" : "bg-muted/40"}`} />
-                {item.label}
+                {t(item.label)}
               </Link>
             );
           })}
         </nav>
 
         <div className="px-5 py-4 border-t border-border">
+          <div className="mb-4"><LanguageSwitcher /></div>
           <p className="text-xs font-medium text-foreground truncate">{workspaceName}</p>
-          <p className="mt-1 text-xs text-muted">Servidor propio</p>
+          <p className="mt-1 text-xs text-muted">{t("Self-hosted")}</p>
         </div>
       </aside>
     </>

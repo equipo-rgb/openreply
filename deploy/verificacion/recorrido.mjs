@@ -1,0 +1,318 @@
+// Recorrido de extremo a extremo contra una instancia real de OpenReply (web,
+// worker, Postgres y Redis) con un Instagram falso delante.
+//
+//   node recorrido.mjs preparar   con la versión que está en producción
+//   node recorrido.mjs verificar  con la versión nueva, tras migrar
+//   node recorrido.mjs rollback   otra vez la vieja, ya con el esquema nuevo
+//
+// `preparar` guarda lo que la versión actual manda a Instagram y `verificar`
+// exige que la nueva mande exactamente lo mismo para las mismas campañas.
+//
+// Base desechable y solo loopback: crea y modifica datos sin preguntar.
+
+import assert from "node:assert/strict";
+import { createCipheriv, createHmac, randomBytes } from "node:crypto";
+import { readFileSync, writeFileSync } from "node:fs";
+import pg from "pg";
+
+const BASE = "http://127.0.0.1:3000";
+const FALSO = "http://127.0.0.1:4999";
+const IG = "17841400000000001";
+const ESTADO = process.env.ESTADO_VERIFICACION ?? "/tmp/verificacion-estado.json";
+const fase = process.argv[2];
+
+for (const u of [process.env.DATABASE_URL, process.env.REDIS_URL]) {
+  if (!["127.0.0.1", "localhost"].includes(new URL(u).hostname)) throw new Error("Solo servicios locales desechables");
+}
+
+const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
+await db.connect();
+const q = async (sql, valores) => (await db.query(sql, valores)).rows;
+const espera = (ms) => new Promise((r) => setTimeout(r, ms));
+const falso = async (ruta, dato) =>
+  (await fetch(`${FALSO}${ruta}`, dato ? { method: "POST", body: JSON.stringify(dato) } : {})).json();
+const enviados = async () => (await falso("/__log")).llamadas;
+
+async function hasta(cond, que, ms = 25_000) {
+  const fin = Date.now() + ms;
+  while (Date.now() < fin) {
+    const v = await cond();
+    if (v) return v;
+    await espera(250);
+  }
+  throw new Error(`Tiempo agotado: ${que}. Enviado: ${JSON.stringify(await enviados(), null, 1)}`);
+}
+
+let pasos = 0;
+const ok = (texto) => console.log(`  ok ${++pasos} ${texto}`);
+
+const api = (ruta, opciones = {}) =>
+  fetch(`${BASE}${ruta}`, {
+    ...opciones,
+    headers: { authorization: `Bearer ${process.env.OPENREPLY_API_TOKEN}`, "content-type": "application/json" },
+  });
+const cron = async (ruta) => {
+  const r = await fetch(`${BASE}/api/cron/${ruta}`, { headers: { authorization: `Bearer ${process.env.CRON_SECRET}` } });
+  return { estado: r.status, ...(await r.json()) };
+};
+async function webhook(entrada, { firma } = {}) {
+  const cuerpo = JSON.stringify({ object: "instagram", entry: [{ id: IG, time: Date.now(), ...entrada }] });
+  const buena = "sha256=" + createHmac("sha256", process.env.INSTAGRAM_APP_SECRET).update(cuerpo).digest("hex");
+  return fetch(`${BASE}/api/webhook`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-hub-signature-256": firma ?? buena },
+    body: cuerpo,
+  });
+}
+const comentar = (id, media, texto, persona = `persona_${id}`) =>
+  webhook({ changes: [{ field: "comments", value: { id, text: texto, from: { id: persona, username: persona }, media: { id: media } } }] });
+const pulsar = (persona, payload, mid) =>
+  webhook({ messaging: [{ sender: { id: persona }, recipient: { id: IG }, timestamp: Date.now(), postback: { mid, title: "x", payload } }] });
+const escribir = (persona, texto, mid) =>
+  webhook({ messaging: [{ sender: { id: persona }, recipient: { id: IG }, timestamp: Date.now(), message: { mid, text: texto } }] });
+
+function cifrar(texto) {
+  const iv = randomBytes(Number(process.env.IV_BYTES ?? 16));
+  const c = createCipheriv("aes-256-gcm", Buffer.from(process.env.ENCRYPTION_KEY, "hex"), iv);
+  const cifrado = Buffer.concat([c.update(texto, "utf8"), c.final()]);
+  return Buffer.concat([iv, c.getAuthTag(), cifrado]).toString("base64");
+}
+
+const reel = (id, caption, haceMin) => ({
+  id, caption, media_type: "VIDEO", media_product_type: "REELS",
+  timestamp: new Date(Date.now() - haceMin * 60_000).toISOString(),
+  permalink: `https://www.instagram.com/reel/${id}/`,
+});
+
+// Fuera lo que cambia en cada envío: id del comentario, de la persona, de la
+// campaña y el enlace con seguimiento (slug y testigo por destinatario).
+async function normalizar(lista) {
+  const enlaces = new Map((await q('select slug, "destinationUrl" d from "TrackedLink"')).map((f) => [f.slug, f.d]));
+  return JSON.parse(
+    JSON.stringify(lista)
+      .replace(/https?:\/\/[^"\s\\]*\/r\/([A-Za-z0-9_-]+)(\?[^"\s\\]*)?/g, (_, slug) => `<seguimiento a ${enlaces.get(slug) ?? "DESCONOCIDO"}>`)
+      .replace(/(reveal|followcheck):[a-z0-9]+/g, "$1:<campaña>")
+      .replace(/"comment_id":"[^"]+"/g, '"comment_id":"<comentario>"')
+      .replace(/"nodo":"c_[^"]+"/g, '"nodo":"<comentario>"')
+      .replace(/persona_[A-Za-z0-9_]+/g, "<persona>")
+  );
+}
+
+const CAMPANAS = {
+  simple: { postUrl: "https://www.instagram.com/reel/m_simple/", keywords: ["GUIA"], dmMessage: "Aquí tienes la guía", links: [{ url: "https://ejemplo.test/guia", label: "Abrir guía" }], linkButtonLabel: "Abrir guía", publicReplyMessages: ["Te lo mando por DM"] },
+  botones: { postUrl: "https://www.instagram.com/reel/m_botones/", keywords: ["DUO"], dmMessage: "Tres enlaces", linkButtonLabel: "Uno", links: [{ url: "https://ejemplo.test/1", label: "Uno" }, { url: "https://ejemplo.test/2", label: "Dos" }, { url: "https://ejemplo.test/3", label: "Tres" }] },
+  apertura: { postUrl: "https://www.instagram.com/reel/m_apertura/", keywords: ["08", "NOD"], dmMessage: "El recurso", links: [{ url: "https://ejemplo.test/r", label: "Abrir" }], linkButtonLabel: "Abrir", openingDmMessage: "¿Te lo paso?", openingDmButtonLabel: "Sí, pásamelo", followUpMessage: "Gracias por escribir", followUpDelayMinutes: 0, dmTriggerEnabled: true },
+};
+
+async function crear(nombre, extra = {}) {
+  const r = await api("/api/external/automations", { method: "POST", body: JSON.stringify({ instagramUsername: "cuentaprueba", name: nombre, ...extra }) });
+  return { estado: r.status, ...(await r.json()) };
+}
+
+// Las tres campañas, disparadas de la misma forma en cada versión.
+async function disparar(ids, sufijo) {
+  const salida = {};
+  await falso("/__vaciar");
+  await comentar(`c_s_${sufijo}`, "m_simple", "quiero la guía!!");
+  salida.simple = await hasta(async () => { const l = await enviados(); return l.length >= 2 && l; }, "DM y respuesta de la campaña simple");
+
+  await falso("/__vaciar");
+  await comentar(`c_b_${sufijo}`, "m_botones", "DUO");
+  salida.botones = await hasta(async () => { const l = await enviados(); return l.length >= 1 && l; }, "DM con botones");
+
+  await falso("/__vaciar");
+  await comentar(`c_a_${sufijo}`, "m_apertura", "O8 porfa");
+  salida.apertura = await hasta(async () => { const l = await enviados(); return l.length >= 1 && l; }, "DM de apertura");
+
+  await falso("/__vaciar");
+  await pulsar(`persona_c_a_${sufijo}`, `reveal:${ids.apertura}`, `mid_pulsa_${sufijo}`);
+  salida.revelado = await hasta(async () => { const l = await enviados(); return l.length >= 2 && l; }, "recurso y mensaje posterior tras pulsar");
+
+  await falso("/__vaciar");
+  await escribir(`persona_dm_${sufijo}`, "nod", `mid_dm_${sufijo}`);
+  salida.porDm = await hasta(async () => { const l = await enviados(); return l.length >= 1 && l; }, "respuesta a un DM con la palabra");
+
+  await espera(1500);
+  for (const k of Object.keys(salida)) {
+    // El orden entre el DM y la respuesta pública no importa; el contenido sí.
+    salida[k] = (await normalizar(salida[k])).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+  }
+  return salida;
+}
+
+async function sano() {
+  return hasta(async () => {
+    const r = await fetch(`${BASE}/api/health`).catch(() => null);
+    return r?.status === 200 && r.json();
+  }, "salud 200 con el worker latiendo", 60_000);
+}
+
+if (fase === "preparar") {
+  await q(`insert into "User"(id,email,"updatedAt") values('u1','prueba@ejemplo.test',now())`);
+  await q(`insert into "Workspace"(id,name,"ownerId","updatedAt") values('w1','Espacio de prueba','u1',now())`);
+  await q(`insert into "WorkspaceMember"(id,"workspaceId","userId",role,"updatedAt") values('wm1','w1','u1','OWNER',now())`).catch(() =>
+    q(`insert into "WorkspaceMember"(id,"workspaceId","userId",role) values('wm1','w1','u1','OWNER')`));
+  await q(`insert into "Session"(id,"sessionToken","userId",expires) values('s1','sesion-de-prueba','u1',now()+interval '30 days')`);
+  await q(`insert into "InstagramAccount"(id,"workspaceId","instagramId",username,"accessToken","tokenExpiresAt","webhookSubscribed","updatedAt") values('a1','w1',$1,'cuentaprueba',$2,now()+interval '50 days',true,now())`, [IG, cifrar("token-de-prueba")]);
+  await sano();
+  const viejos = [reel("m_simple", "Comenta GUIA", 500), reel("m_botones", "Comenta DUO", 400), reel("m_apertura", "Comenta NOD", 300)];
+  await falso("/__config", { reeles: viejos });
+
+  const ids = {};
+  for (const [k, c] of Object.entries(CAMPANAS)) {
+    const r = await crear(k, c);
+    assert.equal(r.estado, 201, JSON.stringify(r));
+    ids[k] = r.data.id;
+  }
+  const pendiente = await crear("espera", { keywords: ["ESPERA"], dmMessage: "Llegó", links: [{ url: "https://ejemplo.test/e", label: "Ver" }] });
+  assert.equal(pendiente.estado, 201);
+  ids.espera = pendiente.data.id;
+  const referencia = await disparar(ids, "v1");
+  const formaApi = await (await api("/api/external/automations?days=90")).json();
+  const diagnostico = await (await api("/api/external/automations?diagnostico=1")).json();
+  writeFileSync(ESTADO, JSON.stringify({ ids, referencia, viejos, formaApi, diagnostico }));
+  console.log(JSON.stringify(referencia, null, 1));
+  ok("versión actual: referencia guardada");
+}
+
+if (fase === "verificar") {
+  const e = JSON.parse(readFileSync(ESTADO, "utf8"));
+  const salud = await sano();
+  ok(`salud correcta tras migrar: ${JSON.stringify(salud.checks.queue)}`);
+
+  assert.deepEqual(await disparar(e.ids, "v2"), e.referencia);
+  ok("las campañas creadas por la versión anterior mandan exactamente lo mismo");
+
+  const posiciones = await q(`select l.position, l."destinationUrl" d from "TrackedLink" l where "automationId"=$1 order by 1`, [e.ids.botones]);
+  assert.deepEqual(posiciones.map((p) => [p.position, p.d]), [1, 2, 3].map((n) => [n - 1, `https://ejemplo.test/${n}`]));
+  ok("la migración numera los botones en su orden");
+
+  // Una campaña con tres botones creada ya por la API nueva, sobre otro post.
+  await falso("/__config", { reeles: [...e.viejos, reel("m_nueva", "Comenta TRIO", 5)] });
+  const nueva = await crear("nueva", { ...CAMPANAS.botones, keywords: ["TRIO"], postUrl: "https://www.instagram.com/p/m_nueva/?x=1" });
+  assert.equal(nueva.estado, 201, JSON.stringify(nueva));
+  assert.deepEqual(nueva.data.trackedUrls.map((t) => t.label), ["Uno", "Dos", "Tres"]);
+  await falso("/__vaciar");
+  await comentar("c_n_1", "m_nueva", "trio");
+  const dmNueva = await normalizar(await hasta(async () => { const l = await enviados(); return l.length && l; }, "DM de la campaña nueva"));
+  assert.deepEqual(dmNueva, e.referencia.botones);
+  ok("una campaña creada por la API nueva manda los botones igual que antes");
+
+  // Forma de la API que consumen los scripts y Jarvis.
+  const forma = await (await api("/api/external/automations?days=90")).json();
+  assert.deepEqual(Object.keys(forma.data.campanas[0]).sort(), Object.keys(e.formaApi.data.campanas[0]).sort());
+  const diag = await (await api("/api/external/automations?diagnostico=1")).json();
+  assert.deepEqual(Object.keys(diag.data).sort(), Object.keys(e.diagnostico.data).sort());
+  assert.equal((await fetch(`${BASE}/api/external/automations`)).status, 401);
+  ok("la API externa conserva su forma y exige el token");
+
+  const segunda = await crear("otra-espera", { keywords: ["OTRA"], dmMessage: "x" });
+  assert.equal(segunda.estado, 409);
+  const forzada = await crear("otra-espera", { keywords: ["OTRA"], dmMessage: "Otra", permitirVariasPendientes: true });
+  assert.equal(forzada.estado, 201);
+  ok("dos campañas esperando reel: 409, salvo permiso expreso");
+
+  // Reel de valor sin palabra clave en medio: no debe robar la campaña.
+  await espera(1200);
+  const ahora = (id, cap) => ({ ...reel(id, cap, 0), timestamp: new Date().toISOString() });
+  await falso("/__config", { reeles: [...e.viejos, ahora("m_valor", "Un consejo sin llamada"), ahora("m_otra", "Comenta OTRA"), ahora("m_espera", "Comenta ESPERA")] });
+  const [uno, dos] = await Promise.all([cron("attach-next-reel"), cron("attach-next-reel")]);
+  assert.equal(uno.estado, 200); assert.equal(dos.estado, 200);
+  const enganches = await q(`select name,"postId","pendingNextReel" p from "Automation" where id = any($1) order by name`, [[e.ids.espera, forzada.data.id]]);
+  assert.deepEqual(enganches, [{ name: "espera", postId: "m_espera", p: false }, { name: "otra-espera", postId: "m_otra", p: false }]);
+  ok("cada campaña pendiente se engancha a su reel, con dos pasadas a la vez");
+  await falso("/__vaciar");
+  await comentar("c_e_1", "m_espera", "espera");
+  await hasta(async () => (await enviados()).length >= 1, "DM de la campaña recién enganchada");
+  ok("la campaña enganchada responde");
+
+  // Repetidos: el mismo comentario entregado cinco veces a la vez es un DM.
+  await falso("/__vaciar");
+  await Promise.all(Array.from({ length: 5 }, () => comentar("c_rep", "m_botones", "duo")));
+  await espera(4000);
+  assert.equal((await enviados()).filter((l) => l.borde === "messages").length, 1);
+  await falso("/__vaciar");
+  await comentar("c_a_dup", "m_apertura", "nod");
+  await hasta(async () => (await enviados()).length >= 1, "apertura");
+  await falso("/__vaciar");
+  await Promise.all(Array.from({ length: 4 }, () => pulsar("persona_c_a_dup", `reveal:${e.ids.apertura}`, "mid_mismo_toque")));
+  await espera(4000);
+  assert.equal((await enviados()).filter((l) => l.borde === "messages").length, 2, "recurso y mensaje posterior, una vez cada uno");
+  ok("comentario y pulsación repetidos: un solo envío");
+
+  await falso("/__vaciar");
+  await comentar("c_no", "m_botones", "qué chulo");
+  await comentar("c_no2", "m_ajeno", "duo");
+  assert.equal((await comentar("c_firma", "m_botones", "duo", "x")).status, 200);
+  assert.equal((await webhook({ changes: [] }, { firma: "sha256=00" })).status, 401);
+  await espera(3000);
+  assert.equal((await enviados()).filter((l) => l.borde === "messages").length, 1);
+  ok("sin palabra clave o en otro post no envía; firma falsa, 401");
+
+  // Un rechazo confirmado de Meta queda como FAILED y no se pierde en silencio.
+  await falso("/__config", { fallar: { codigo: 100, veces: 50 } });
+  await comentar("c_falla", "m_botones", "duo");
+  await hasta(async () => (await q(`select status from "DmLog" where "commentId"='c_falla'`))[0]?.status === "FAILED", "registro FAILED");
+  await falso("/__config", { fallar: null });
+  const vig = await cron("vigilancia-dm");
+  assert.equal(vig.estado, 200); assert.equal(vig.fallos, 1);
+  ok("un fallo de Meta se registra y la vigilancia lo ve");
+
+  // Comentario que el webhook perdió: lo rescata el barrido del worker.
+  await falso("/__vaciar");
+  await falso("/__config", { comentarios: { m_botones: [{ id: "c_perdido", text: "duo", from: { id: "persona_perdida", username: "persona_perdida" }, timestamp: new Date().toISOString() }] } });
+  await hasta(async () => (await enviados()).some((l) => l.enviado?.recipient?.comment_id === "c_perdido"), "rescate por barrido", 60_000);
+  ok("el barrido del worker rescata un comentario perdido");
+
+  // Caducidad: la apaga el cron (web), nunca el worker.
+  const vieja = await crear("vieja", { keywords: ["VIEJA"], dmMessage: "x" });
+  await q(`update "Automation" set "createdAt"=now()-interval '60 hours' where id=$1`, [vieja.data.id]);
+  await espera(12_000);
+  const estadoVieja = async () => (await q(`select "isActive" a,"pendingNextReel" p from "Automation" where id=$1`, [vieja.data.id]))[0];
+  assert.deepEqual(await estadoVieja(), { a: true, p: true });
+  await q(`update "Automation" set "createdAt"=now()-interval '200 hours' where id=$1`, [vieja.data.id]);
+  const cad = await cron("attach-next-reel");
+  assert.equal(cad.data.expired, 1);
+  assert.deepEqual(await estadoVieja(), { a: false, p: false });
+  ok("la caducidad respeta el plazo de web y la aplica solo el cron");
+
+  for (const ruta of ["refresh-tokens", "snapshot-followers", "vigilancia-dm?diario=1"]) assert.equal((await cron(ruta)).estado, 200, ruta);
+  assert.equal((await fetch(`${BASE}/api/cron/attach-next-reel`)).status, 401);
+  ok("tareas diarias correctas y protegidas");
+
+  const enlace = (await q(`select slug from "TrackedLink" where "destinationUrl"='https://ejemplo.test/1' limit 1`))[0].slug;
+  const salto = await fetch(`${BASE}/r/${enlace}`, { redirect: "manual" });
+  assert.ok([302, 303, 307, 308].includes(salto.status)); assert.equal(salto.headers.get("location"), "https://ejemplo.test/1");
+  ok("los enlaces con seguimiento redirigen");
+
+  for (const cookie of ["authjs.session-token=sesion-de-prueba"]) {
+    for (const p of ["/dashboard", "/overview", "/inbox", "/campaigns", "/campaigns/new", "/campaigns/import", `/campaigns/${e.ids.botones}`, `/campaigns/${e.ids.botones}/edit`, "/logs", "/settings", "/integrations", "/diagnostics"]) {
+      const r = await fetch(`${BASE}${p}`, { headers: { cookie }, redirect: "manual" });
+      assert.equal(r.status, 200, `${p} ${r.status} ${r.headers.get("location")}`);
+      assert.match(await r.text(), /lang="es"/);
+    }
+  }
+  for (const p of ["/api/zernio/settings", "/api/integrations/keys", "/api/mcp", "/api/v1/campaigns", "/api/automations"]) {
+    const r = await fetch(`${BASE}${p}`, { redirect: "manual" });
+    assert.ok(r.status >= 300 && r.status < 500, `${p} sin sesión: ${r.status}`);
+  }
+  ok("todas las pantallas cargan en español y las APIs piden sesión");
+
+  const { salidas } = await falso("/__log");
+  console.log("  intentos de salida fuera de Instagram:", JSON.stringify([...new Set(salidas.map((s) => s.host))]));
+  assert.deepEqual(salidas.filter((s) => /zernio/.test(s.host)), []);
+  ok("nada sale hacia Zernio sin haberlo configurado");
+}
+
+if (fase === "rollback") {
+  const e = JSON.parse(readFileSync(ESTADO, "utf8"));
+  await falso("/__config", { reeles: e.viejos, comentarios: {}, fallar: null });
+  await sano();
+  assert.deepEqual(await disparar(e.ids, "v3"), e.referencia);
+  const r = await crear("tras-volver", { ...CAMPANAS.simple, keywords: ["VUELTA"] });
+  assert.equal(r.estado, 201);
+  ok("la versión anterior sigue funcionando con la base ya migrada");
+}
+
+await db.end();
+console.log(`${fase}: ${pasos} comprobaciones superadas`);

@@ -1,4 +1,4 @@
-import type { InstagramMedia } from "@/lib/meta/client";
+import type { InstagramMedia } from "@/lib/instagram/provider";
 
 type MediaPermalink = Pick<InstagramMedia, "id" | "permalink">;
 

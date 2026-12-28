@@ -1,5 +1,7 @@
 "use client";
 
+import type { StaticMessageKey } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n/provider";
 import { useSearchParams } from "next/navigation";
 
 type Tone = "error" | "warning" | "success";
@@ -10,34 +12,35 @@ const TONE_CLASSES: Record<Tone, string> = {
   success: "border-success/20 bg-success/10 text-success",
 };
 
-const MESSAGES: Record<string, { tone: Tone; title: string; detail: string }> = {
+const MESSAGES: Record<string, { tone: Tone; title: StaticMessageKey; detail: StaticMessageKey }> = {
   denied: {
     tone: "warning",
-    title: "Conexión con Instagram cancelada",
+    title: "Instagram connection cancelled",
     detail:
-      "Has rechazado los permisos en Instagram. Vuelve a empezar y acepta todos los permisos solicitados.",
+      "You declined the permission prompt on Instagram. Start again and accept all requested permissions.",
   },
   invalid: {
     tone: "error",
-    title: "Conexión con Instagram caducada",
+    title: "Instagram connection expired",
     detail:
-      "Falta el enlace de acceso o han pasado más de 10 minutos. Pulsa Conectar Instagram para volver a intentarlo.",
+      "The login link was missing or older than 10 minutes. Click Connect Instagram to start a fresh attempt.",
   },
   forbidden: {
     tone: "error",
-    title: "Acceso no permitido",
+    title: "Not permitted",
     detail:
-      "Solo los propietarios y administradores del espacio de trabajo pueden conectar una cuenta de Instagram.",
+      "Only workspace owners and admins can connect an Instagram account.",
   },
   already_connected: {
     tone: "warning",
-    title: "Cuenta ya conectada",
+    title: "Account already connected",
     detail:
-      "Esa cuenta de Instagram está conectada a otro espacio de trabajo. Desconéctala allí primero o conecta otra cuenta.",
+      "That Instagram account is connected to another workspace. Disconnect it there first, or connect a different account.",
   },
 };
 
 export function InstagramConnectNotice() {
+  const { t } = useI18n();
   const searchParams = useSearchParams();
   const status = searchParams.get("instagram");
 
@@ -49,13 +52,13 @@ export function InstagramConnectNotice() {
       .filter(Boolean);
 
     return (
-      <Notice tone="error" title="Aplicación de Instagram sin configurar">
+      <Notice tone="error" title={t("Instagram app not configured")}>
         <p>
-          Configura{" "}
+          {t("Set")}{" "}
           {missing.length > 0
-            ? "estas variables de entorno"
-            : "las variables de entorno necesarias"}{" "}
-          y reinicia el servidor:
+            ? t("these environment variables")
+            : t("the required environment variables")}{" "}
+          {t("and restart the server:")}
         </p>
         {missing.length > 0 && (
           <ul className="mt-2 space-y-1">
@@ -67,10 +70,8 @@ export function InstagramConnectNotice() {
           </ul>
         )}
         <p className="mt-2">
-          Consulta <span className="font-mono text-xs">docs/setup.md</span> para saber cómo
-          obtener cada valor. Recuerda que{" "}
-          <span className="font-mono text-xs">ENCRYPTION_KEY</span> debe ser una
-          cadena hexadecimal de 64 caracteres.
+          {t("See")} <span className="font-mono text-xs">docs/setup.md</span> {t("for how to obtain each value. Note that")}{" "}
+          <span className="font-mono text-xs">ENCRYPTION_KEY</span> {t("must be a 64-character hex string.")}
         </p>
       </Notice>
     );
@@ -80,11 +81,9 @@ export function InstagramConnectNotice() {
     const reason = searchParams.get("reason");
 
     return (
-      <Notice tone="error" title="No se ha podido conectar con Instagram">
+      <Notice tone="error" title={t("Instagram connection failed")}>
         <p>
-          Instagram ha aceptado el acceso, pero no se ha podido completar
-          la conexión. Suele deberse a una URI de redirección incorrecta o a que
-          faltan permisos en la aplicación.
+          {t("Instagram accepted the login but the connection could not be completed. This is usually a mismatched redirect URI or an app that is missing the required permissions.")}
         </p>
         {reason && (
           <p className="mt-2 font-mono text-xs break-words opacity-80">
@@ -99,8 +98,8 @@ export function InstagramConnectNotice() {
   if (!known) return null;
 
   return (
-    <Notice tone={known.tone} title={known.title}>
-      <p>{known.detail}</p>
+    <Notice tone={known.tone} title={t(known.title)}>
+      <p>{t(known.detail)}</p>
     </Notice>
   );
 }

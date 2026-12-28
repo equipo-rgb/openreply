@@ -1,0 +1,136 @@
+name: Verificación D-IA
+
+# Antes de llevar un cambio grande a `dia` (que es lo que se despliega):
+# tests con Postgres y Redis de verdad, y un recorrido completo que compara lo
+# que manda a Instagram la versión en producción con lo que manda la nueva.
+# Todo con datos ficticios y un Instagram falso: ningún secreto, ningún envío.
+
+on:
+  push:
+    branches: ["dia-*"]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+  NEXTAUTH_SECRET: secreto-de-prueba
+  CRON_SECRET: cron-de-prueba
+  OPENREPLY_API_TOKEN: api-de-prueba
+  NEXTAUTH_URL: http://localhost:3000
+  INSTAGRAM_APP_ID: prueba
+  INSTAGRAM_APP_SECRET: secreto-instagram-de-prueba
+  FACEBOOK_APP_SECRET: secreto-facebook-de-prueba
+  WEBHOOK_VERIFY_TOKEN: prueba
+  RESEND_API_KEY: re_prueba
+  EMAIL_FROM: "OpenReply <login@ejemplo.test>"
+  META_GRAPH_API_VERSION: v25.0
+  NEXT_TELEMETRY_DISABLED: 1
+
+jobs:
+  codigo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_PASSWORD: postgres }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: npm }
+      - run: npm ci
+      - run: npx prisma generate && npx prisma migrate deploy
+      - name: Tipos, lint y tests con Postgres y Redis reales
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+          TEST_REDIS_URL: redis://localhost:6379
+        run: |
+          npm run typecheck & tipos=$!
+          npm run lint & lint=$!
+          npm test; tests=$?
+          wait $tipos && wait $lint && exit $tests
+
+  recorrido:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_PASSWORD: postgres, POSTGRES_DB: openreply }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/openreply
+      REDIS_URL: redis://localhost:6379
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: nueva }
+      - uses: actions/checkout@v4
+        with: { path: vieja, ref: dia }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: "*/package-lock.json"
+      - name: Construir las dos versiones
+        run: |
+          (cd vieja && npm ci --no-audit --no-fund && npm run build) > vieja.log 2>&1 & a=$!
+          (cd nueva && npm ci --no-audit --no-fund && npm run build) > nueva.log 2>&1 & b=$!
+          wait $a || { tail -50 vieja.log; exit 1; }
+          wait $b || { tail -80 nueva.log; exit 1; }
+          tail -60 nueva.log
+      - name: Preparar arranque
+        run: |
+          cat > arrancar.sh <<'SH'
+          # arrancar.sh <carpeta>: para lo que hubiera y levanta web y worker.
+          raiz=$PWD
+          for p in web worker; do [ -f $p.pid ] && kill -TERM -$(cat $p.pid) 2>/dev/null; done
+          sleep 3
+          cd $1
+          npx prisma migrate deploy | tail -4
+          export META_FALSO_URL=http://127.0.0.1:4999
+          carga="--import $raiz/nueva/deploy/verificacion/meta-falso-preload.mjs"
+          PENDING_NEXT_REEL_EXPIRY_HOURS=168 NODE_OPTIONS="$carga" setsid npm run start > $raiz/web-$2.log 2>&1 &
+          echo $! > $raiz/web.pid
+          COMMENT_POLL_INTERVAL_MS=5000 NODE_OPTIONS="$carga" setsid npm run worker > $raiz/worker-$2.log 2>&1 &
+          echo $! > $raiz/worker.pid
+          SH
+          setsid node nueva/deploy/verificacion/servidor-falso.mjs > falso.log 2>&1 &
+          mkdir -p /tmp/pw && cd /tmp/pw && npm init -y > /dev/null && npm i playwright --no-audit --no-fund > /dev/null && npx playwright install chromium --with-deps > /dev/null
+      - name: Versión en producción, referencia
+        run: |
+          bash arrancar.sh vieja 1-vieja
+          cd nueva && node deploy/verificacion/recorrido.mjs preparar
+          cp deploy/verificacion/capturas.mjs /tmp/pw/ && node /tmp/pw/capturas.mjs $GITHUB_WORKSPACE/capturas/antes
+      - name: Versión nueva, sobre la misma base
+        run: |
+          bash arrancar.sh nueva 2-nueva
+          cd nueva && node deploy/verificacion/recorrido.mjs verificar
+          TEST_BASE_URL=http://localhost:3000 TEST_DATABASE_URL=$DATABASE_URL npx tsx scripts/verify-readonly-integrations.ts
+          node /tmp/pw/capturas.mjs $GITHUB_WORKSPACE/capturas/despues
+      - name: Vuelta atrás, la anterior con la base migrada
+        run: |
+          bash arrancar.sh vieja 3-vuelta
+          cd nueva && node deploy/verificacion/recorrido.mjs rollback
+      - name: Registros
+        if: always()
+        run: for f in worker-*.log web-*.log; do echo "::group::$f"; tail -150 $f; echo "::endgroup::"; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: capturas, path: capturas, retention-days: 5 }
