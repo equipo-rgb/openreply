@@ -61,11 +61,26 @@ describe("what the AI may say", () => {
   it.each([
     "Entra en miweb.xyz", "Entra en miweb．com", "Es miweb punto com", "Escribe a @otracuenta", "Llama al 600 11 22 33",
     "Son cien euros", "Son 4 euros", "Te lo dejo en 30 libras", "Tienes garantía", "Te lo doy gratis", "Tienes un descuento",
-    "Quedan 3 plazas", "Lo tienes en 24 horas",
+    "Quedan 3 plazas", "Lo tienes en 24 horas", "Lo tienes en dos semanas", "Quedan 3", "Dura 4 horas",
+    "Cuesta 12€", "Cuesta 12,00€", "Cuesta 1200$", "Cuesta 1.200.000€", "Son dos mil euros", "Te lo doy gra\u200btis",
+    "Sure, you get a full refund if you do not like it", "We can do it for you in a couple of weeks", "Claro, full refund para ti",
+    "Да, это бесплатно", "Cuesta ١٢ y ya está",
   ])("asks before sending «%s»", (message) => {
     expect(findProblem(message, "reply", knowledge.about)).not.toBeNull();
     expect(findProblem("", "reply", "")).not.toBeNull();
     expect(findProblem("", "exit", "")).toBeNull();
+  });
+  it("lets a promise out only in the owner's own words", () => {
+    const told = "La mentoría del domingo es gratis. El curso no tiene descuento.";
+    expect(findProblem("¡Claro! La mentoría del domingo es gratis. ¿Te apuntas?", "reply", told)).toBeNull();
+    expect(findProblem("El curso es gratis", "reply", told)).toContain("Promete");
+    expect(findProblem("El curso tiene descuento", "reply", told)).toContain("Promete");
+  });
+  it("compares amounts by what they are worth", () => {
+    for (const same of ["Cuesta 1.200 €", "Cuesta 1,200 euros", "Cuesta 1200,00€"]) expect(findProblem(same, "reply", "Vale 1200€")).toBeNull();
+    expect(findProblem("Cuesta 150€", "reply", "Vale 1,50€")).toContain("150");
+    expect(findProblem("Cuesta 1,50€", "reply", "Vale 150€")).toContain("1,50");
+    expect(findProblem("Sí, hoy te hago un 20%", "reply", "Vale 20€")).toContain("20%");
   });
   it("turns an exit that does not exist into a person, and tags into known ones", () => {
     expect(check({ ...answer, action: "exit", exit: 9 }, box, [], knowledge)).toMatchObject({ action: "person", exit: null });

@@ -101,15 +101,61 @@ ${last?.from === "person" ? "Elige qué hacer con lo último que ha escrito." : 
 const LINK = /https?:|www\.|\S@\S|[\p{L}\p{N}-]+\.\p{L}{2,}|\b(?:punto|dot)\s+(?:com|es|net|org|io|app|ai)\b/iu;
 const HANDLE = /@[\w.]+/g;
 const PHONE = /\d(?:[\s().-]*\d){6,}/;
-const UNIT = "€|\\$|£|%|euros?|eur|usd|d[oó]lar(?:es)?|libras?|pesos?|pavos?|por ciento";
-const AMOUNT = new RegExp(`(?:[€$£]\\s?(\\d[\\d.,]*))|(?:(\\d[\\d.,]*)\\s?(?:${UNIT})(?![\\p{L}]))`, "giu");
-const MONEY = new RegExp(`(?<![\\p{L}])(?:${UNIT})(?![\\p{L}])`, "iu");
-/** Promises that only the owner can make. */
-const PROMISE = /(?<!\p{L})(gratis|gratuit[oa]s?|descuentos?|rebajas?|ofertas?|garant\p{L}+|reembolsos?|devoluci\p{L}+|devolvemos)(?!\p{L})/giu;
-const NUMBER = /\d[\d.,]*/g;
-const COUNTED = /(\d+)\s*(?:d[ií]as?|horas?|semanas?|meses|mes|años?|minutos?|plazas?)/giu;
-const digits = (text: string) => text.replace(/[.,]+$/, "").replace(/[.,]00?$/, "").replace(/[.,]/g, "");
-const amounts = (text: string) => [...text.matchAll(AMOUNT)].map((match) => digits(match[1] ?? match[2]));
+/** Other alphabets and other digits: nothing below could read them. */
+const STRANGE = /(?=\p{L})\P{Script=Latin}|(?=\p{N})\D/u;
+/** Common Spanish words that are not also common English ones. */
+const SPANISH = /[ñ¿¡]|(?<!\p{L})(?:que|qué|de|del|el|la|los|las|en|es|un|una|lo|te|tu|tú|para|por|con|si|sí|ya|más|cómo|gracias|hola|puedes|puedo|quieres|tienes|eres|eso|esto|está|son|cuesta|dura|y|o|al|le|se)(?!\p{L})/giu;
+
+const UNITS: Array<[name: string, words: string]> = [
+  ["eur", "€|euros?|eur"],
+  ["usd", "\\$|usd|d[oó]lar(?:es)?|dollars?|bucks?"],
+  ["gbp", "£|gbp|libras?|pounds?|quid"],
+  ["%", "%|por ciento|percent"],
+  ["otra", "pesos?|pavos?|reais|soles|mxn|cop|ars|clp"],
+];
+const UNIT = UNITS.map(([, words]) => words).join("|");
+const AMOUNT = new RegExp(`([€$£])\\s?(\\d[\\d.,]*)|(\\d[\\d.,]*)\\s?(${UNIT})(?!\\p{L})`, "giu");
+const MONEY = new RegExp(`(?<!\\p{L})(?:${UNIT})(?!\\p{L})`, "iu");
+/** Promises only the owner can make, also in the languages people write in. */
+const PROMISE =
+  /(?<!\p{L})(?:gratis|gratuit\p{L}*|gr[aà]tis|regal\p{L}+|descuentos?|descontos?|rebajas?|ofertas?|garant\p{L}+|reembols\p{L}+|devoluci\p{L}+|devolvemos|free|refund\p{L}*|discount\p{L}*|guarante\p{L}+|warrant\p{L}+|money\s+back|rembours\p{L}+|remises?|r[eé]duction|rimbors\p{L}+|sconto|sconti|kostenlos|rabatt|geld\s+zur[uü]ck|erstatt\p{L}+)(?!\p{L})/iu;
+const COUNTABLE = "d[ií]as?|horas?|semanas?|mes(?:es)?|años?|minutos?|plazas?|clases?|sesion(?:es)?|sesión";
+/** «En dos semanas»: the same as a figure, written out. */
+const WRITTEN = new RegExp(
+  `(?<!\\p{L})(?:una?|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|quince|veinte|\\p{L}*(?:cuatro|enta)|cien|mil)\\s+(?:${COUNTABLE})(?!\\p{L})`,
+  "giu"
+);
+const NUMBER = /(\d[\d.,]*)(?:\s*(\p{L}+))?/gu;
+/** «Tengo 2 preguntas»: says nothing about what is on offer. */
+const HARMLESS = /^[1-9]\|(?:pre|cos|opc)$/;
+
+/** 1.200, 1,200 and 1200 are the same; 1,50 and 150 are not. */
+function valueOf(raw: string): string {
+  const text = raw.replace(/[.,]+$/, "");
+  const parts = /^([1-9]\d{0,2}(?:[.,]\d{3})+|\d+)(?:[.,](\d{1,2}))?$/.exec(text);
+  return parts ? String(Number(`${parts[1].replace(/[.,]/g, "")}.${parts[2] ?? 0}`)) : `?${text}`;
+}
+
+const amountsIn = (text: string) =>
+  [...text.matchAll(AMOUNT)].map(([raw, before, first, second, after]) => {
+    const unit = UNITS.find(([, words]) => new RegExp(`^(?:${words})$`, "iu").test(before ?? after));
+    return { raw, key: `${valueOf(first ?? second)}|${unit?.[0]}` };
+  });
+
+/** Every other number, with the start of the word it counts. */
+const numbersIn = (text: string) =>
+  [...text.replace(AMOUNT, " ; ").matchAll(NUMBER)].map(([whole, raw, word]) => {
+    const value = valueOf(raw);
+    const counts = word && !/[.,]$/.test(raw) ? word.toLowerCase().slice(0, 3) : null;
+    return { raw: whole.trim(), value, key: counts ? `${value}|${counts}` : null };
+  });
+
+const sentences = (text: string) =>
+  text
+    .toLowerCase()
+    .split(/[.!?;:\n]+/)
+    .map((sentence) => sentence.replace(/[^\p{L}\p{N}%€$£]+/gu, " ").trim())
+    .filter(Boolean);
 
 /**
  * What a person should look at before this goes out. When in doubt it asks:
@@ -117,28 +163,36 @@ const amounts = (text: string) => [...text.matchAll(AMOUNT)].map((match) => digi
  */
 export function findProblem(message: string, action: Decision["action"], knowledge: string): string | null {
   if (!message) return action === "reply" ? "No ha escrito nada" : null;
-  const text = message.normalize("NFKC");
-  const known = knowledge.normalize("NFKC").toLowerCase();
+  // Invisible characters would split a word in two without anyone seeing it.
+  const plain = (text: string) => text.normalize("NFKC").replace(/\p{Cf}/gu, "");
+  const text = plain(message);
+  const known = plain(knowledge).toLowerCase();
   if (LINK.test(text)) return "Lleva un enlace o un correo";
   for (const [handle] of text.matchAll(HANDLE))
     if (!known.includes(handle.toLowerCase().replace(/\.$/, ""))) return `Nombra una cuenta que no le has contado: ${handle}`;
   if (PHONE.test(text)) return "Lleva algo que parece un teléfono";
+  // What follows reads Spanish, so anything else waits for a person.
+  const words = text.match(/\p{L}+/gu)?.length ?? 0;
+  if (STRANGE.test(text) || (words > 3 && (text.match(SPANISH)?.length ?? 0) * 8 < words)) return "No está en español";
 
-  const said = amounts(text);
-  const allowed = new Set(amounts(known));
-  const strange = said.find((amount) => !allowed.has(amount));
-  if (strange) return `Habla de una cantidad que no le has contado: ${strange}`;
+  const prices = new Set(amountsIn(known).map(({ key }) => key));
+  const price = amountsIn(text).find(({ key }) => !prices.has(key));
+  if (price) return `Habla de una cantidad que no le has contado: ${price.raw}`;
   // «Cien euros»: money without a figure to compare.
   if (MONEY.test(text.replace(AMOUNT, " "))) return "Habla de dinero";
-  for (const [promise] of text.matchAll(PROMISE))
-    if (!known.includes(promise.toLowerCase())) return `Promete algo que no le has contado: ${promise}`;
 
-  const numbers = new Set((known.match(NUMBER) ?? []).map(digits));
-  const counted = new Set([...text.matchAll(COUNTED)].map((match) => match[1]));
-  for (const raw of text.match(NUMBER) ?? []) {
-    const number = digits(raw);
-    if (!numbers.has(number) && (number.length > 1 || counted.has(number))) return `Da un número que no le has contado: ${raw}`;
-  }
+  // Knowing the word is not knowing the promise: only a sentence written by the owner goes out alone.
+  const approved = new Set(sentences(known));
+  const promise = sentences(text).find((sentence) => PROMISE.test(sentence) && !approved.has(sentence));
+  if (promise) return `Promete algo: «${promise.slice(0, 80)}»`;
+
+  const told = numbersIn(known);
+  const strange = numbersIn(text).find(({ value, key }) =>
+    key ? !HARMLESS.test(key) && !told.some((number) => number.key === key) : !told.some((number) => number.value === value)
+  );
+  if (strange) return `Da un número que no le has contado: ${strange.raw}`;
+  for (const [written] of text.matchAll(WRITTEN))
+    if (!known.includes(written.toLowerCase())) return `Da un número que no le has contado: ${written}`;
   if (new TextEncoder().encode(message).length > 700) return "Es demasiado largo";
   return null;
 }
