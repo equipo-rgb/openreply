@@ -83,7 +83,7 @@ Cómo escribes:
 
 Además, en learned apuntas lo que haya contado de sí misma y sirva para atenderla (por ejemplo nombre «Negocio», valor «clínica dental»), solo si lo ha dicho ella. No apuntes nada de su salud, religión, política, vida íntima ni situación legal, ni datos de otras personas. En tags pones etiquetas de la lista que te den, solo si están claras.
 En interest dices cuánto le interesa de verdad lo que ofrece la cuenta, por lo que ha escrito ella: alto si pregunta cómo empezar, cuenta un problema concreto que quiere resolver o pide que la llamen; medio si le interesa el tema pero no concreta; bajo si solo quería algo gratis o contesta por contestar; no se sabe si aún no ha contado nada.
-En unknown pones la pregunta de su último mensaje que no puedes contestar con lo que sabes, en general y sin datos suyos (por ejemplo «¿Se puede pagar a plazos?»). Solo preguntas sobre la cuenta o lo que ofrece. Si <preguntas_frecuentes> ya dice qué contestar a eso, aunque sea que lo contesta una persona, no la pongas. Si es una de las que ya están apuntadas, cópiala igual. Si no hay ninguna, vacío.
+En unknown pones la pregunta de su último mensaje que no puedes contestar con lo que sabes, en general y sin datos suyos (por ejemplo «¿Se puede pagar a plazos?»). Solo preguntas sobre la cuenta o lo que ofrece. Si <preguntas_frecuentes> ya dice qué contestar a eso, aunque sea que lo contesta una persona, no la pongas. Si no hay ninguna, vacío.
 ${part("quien_es", knowledge.about)}${part("preguntas_frecuentes", knowledge.faq)}${part("como_habla", knowledge.voice)}${part("nunca", knowledge.never)}`;
 }
 
@@ -108,7 +108,7 @@ Etiquetas que puedes poner: ${tags.length ? tags.join(", ") : "ninguna"}.`;
 export const clean = (text: string) => text.replace(/</g, "‹").replace(/>/g, "›");
 
 /** The conversation as data: what someone writes must never read as a rule. */
-export function transcript(lines: Line[], username: string | null, resources: string[] = [], known: Known[] = [], questions: string[] = []): string {
+export function transcript(lines: Line[], username: string | null, resources: string[] = [], known: Known[] = []): string {
   const body = lines
     .slice(-40)
     .map((line) => {
@@ -119,8 +119,7 @@ export function transcript(lines: Line[], username: string | null, resources: st
   const last = lines.at(-1);
   const had = resources.length ? `Recursos que ya le ha mandado la cuenta: ${clean(resources.join(", "))}\n\n` : "";
   const told = known.length ? `Lo que ya se sabe de esta persona, por lo que ha contado antes: ${clean(known.map(({ name, value }) => `${name}: ${value}`).join("; "))}\n\n` : "";
-  const noted = questions.length ? `Preguntas de otras personas que ya están apuntadas: ${clean(questions.join(" "))}\n\n` : "";
-  return `${had}${told}${noted}Conversación hasta ahora${username ? ` con @${clean(username)}` : ""}:
+  return `${had}${told}Conversación hasta ahora${username ? ` con @${clean(username)}` : ""}:
 ${body || "(Todavía no se ha dicho nada.)"}
 
 ${last?.from === "person" ? "Elige qué hacer con lo último que ha escrito." : "Acaba de llegar aquí y no ha escrito nada nuevo. Dile lo que toque para seguir."}`;
@@ -292,7 +291,6 @@ export async function think({
   lines,
   resources = [],
   known = [],
-  questions = [],
   person,
   onCost,
 }: {
@@ -304,7 +302,6 @@ export async function think({
   lines: Line[];
   resources?: string[];
   known?: Known[];
-  questions?: string[];
   person: string | null;
   onCost: (costMicros: number) => Promise<void>;
 }): Promise<Decision> {
@@ -315,7 +312,7 @@ export async function think({
       { type: "text", text: rules(username, knowledge), cache_control: { type: "ephemeral" } },
       { type: "text", text: task(step, tags) },
     ],
-    content: transcript(lines, person, resources, known, questions),
+    content: transcript(lines, person, resources, known),
     shape: answerSchema,
     onCost,
   });

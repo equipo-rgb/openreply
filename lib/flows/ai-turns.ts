@@ -8,6 +8,7 @@
  */
 import { Prisma, type AiTurn } from "@/app/generated/prisma/client";
 import { connectionOf } from "@/lib/ai/claude";
+import { sameQuestion } from "@/lib/ai/questions";
 import { overBudget, recordSpend, spentToday, defaults, introduce, type ModelId } from "@/lib/ai/settings";
 import { NoAnswer, think, type Decision, type Line } from "@/lib/ai/think";
 import { prisma } from "@/lib/db/client";
@@ -149,8 +150,16 @@ async function noteDown({ instagramAccountId, contactId, run }: Turn, { interest
         data: { aiInterest: interest.level, aiInterestWhy: interest.why || null, aiInterestAt: new Date() },
       });
     if (!unknown) return;
+    // Compared here: what strangers ask must not reach anyone else's conversation.
+    const noted = await prisma.openQuestion.findMany({
+      where: { instagramAccountId },
+      orderBy: { createdAt: "desc" },
+      take: 200,
+      select: { text: true },
+    });
+    const text = noted.find((other) => sameQuestion(other.text, unknown))?.text ?? unknown;
     // Not again once the owner has dealt with it, nor twice for the same person.
-    const same = { instagramAccountId, text: unknown };
+    const same = { instagramAccountId, text };
     const known = await prisma.openQuestion.count({ where: { ...same, OR: [{ contactId, closedAt: null }, { closedAt: { not: null } }] } });
     if (known === 0) await prisma.openQuestion.create({ data: { ...same, contactId, contactName: run.contactName } });
   } catch (error) {
@@ -206,7 +215,6 @@ async function consider(turn: Turn, step: AiStep): Promise<{ decision: Decision;
     tags: await knownTags(instagramAccountId),
     lines: await readConversation(instagramAccountId, contactId),
     resources: await resourcesOf(instagramAccountId, contactId),
-    questions: await questionsOf(instagramAccountId),
     known: whatTheyTold(earlier.flatMap((other) => readAnswers(other.answers))).slice(-20),
     person: run.contactName,
     onCost: (cost) => recordSpend(instagramAccountId, cost),
@@ -215,17 +223,6 @@ async function consider(turn: Turn, step: AiStep): Promise<{ decision: Decision;
   if (decision.message && !recent.some((other) => other.reply))
     decision.message = introduce(settings.intro || defaults(run.instagramAccount.username).intro, decision.message);
   return { decision, autoSend: settings.autoSend };
-}
-
-/** The latest questions written down, answered or not, to call each by one name. */
-async function questionsOf(instagramAccountId: string) {
-  const rows = await prisma.openQuestion.findMany({
-    where: { instagramAccountId },
-    orderBy: { createdAt: "desc" },
-    take: 100,
-    select: { text: true },
-  });
-  return [...new Set(rows.map((row) => row.text))].slice(0, 25);
 }
 
 /** Names of the campaigns that have already sent them something. */

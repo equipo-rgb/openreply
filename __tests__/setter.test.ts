@@ -5,6 +5,7 @@ vi.mock("@/lib/db/client", () => ({ prisma: {} }));
 vi.mock("@/lib/queue/client", () => ({}));
 vi.mock("@/lib/instagram/provider", () => ({}));
 
+import { sameQuestion } from "../lib/ai/questions";
 import { check, findProblem, oneQuestion, task, transcript } from "../lib/ai/think";
 import { toCsv } from "../lib/contacts/csv";
 import { contactFiltersSchema, filterContacts, type Contact } from "../lib/contacts/filter";
@@ -158,6 +159,14 @@ describe("what a conversation finds out", () => {
     expect(oneQuestion(" . ")).toBeNull();
     const learned = `${oneQuestion("El curso es gratis para todos. Puedo entrar?")} Sí, cuando quieras.`;
     expect(findProblem("El curso es gratis para todos.", "reply", learned)).toContain("dinero");
+  });
+  it("joins the same question asked with other words around it, and only that", () => {
+    expect(sameQuestion("¿Se puede pagar a plazos?", "¿se pueden pagar a plazo?")).toBe(true);
+    expect(sameQuestion("¿Hay clases en directo?", "¿Tienen clase en directo?")).toBe(true);
+    expect(sameQuestion("¿Cuánto cuesta la mentoría?", "¿Cuánto dura la mentoría?")).toBe(false);
+    expect(sameQuestion("¿Puedo empezar con experiencia?", "¿Puedo empezar sin experiencia?")).toBe(false);
+    expect(sameQuestion("¿Hay clase los martes por la tarde?", "¿Hay clase los jueves por la tarde?")).toBe(false);
+    expect(sameQuestion("¿Es para mí?", "¿Lo hay?")).toBe(false);
   });
   it("shows it all when trying it out", () => {
     const decision = check(

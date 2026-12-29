@@ -14,6 +14,27 @@ export interface Question {
   ids: string[];
 }
 
+/** Words that do not tell one question from another. */
+const EMPTY = new Set("a al como cual de del el en es esta este hay la las lo los me mi o para por pueden puede puedo que se si son su te tiene tienen tu un una y".split(" "));
+
+/**
+ * Whether two questions are the same with other words around them. Strict on
+ * purpose: joining two different ones would hide the second from the owner.
+ */
+export function sameQuestion(one: string, other: string): boolean {
+  const words = (text: string) =>
+    new Set(
+      normalize(text)
+        .split(" ")
+        .filter((word) => word && !EMPTY.has(word))
+        .map((word) => (word.length > 4 ? word.replace(/s$/, "") : word))
+    );
+  const [a, b] = [words(one), words(other)];
+  if (!a.size || !b.size) return normalize(one) === normalize(other);
+  const shared = [...a].filter((word) => b.has(word)).length;
+  return shared / (a.size + b.size - shared) >= 0.75;
+}
+
 export async function listQuestions(workspaceId: string): Promise<Question[]> {
   const rows = await prisma.openQuestion.findMany({
     where: { closedAt: null, instagramAccount: { workspaceId } },

@@ -467,7 +467,7 @@ describe.skipIf(!DATABASE_URL)("the AI in a conversation, on a real Postgres", (
     const first = person;
     person = `persona_${++count}`;
     await write("empezar");
-    answers = [{ action: "reply", message: "Eso te lo miro", unknown: "se puede pagar a plazos" }];
+    answers = [{ action: "reply", message: "Eso te lo miro", unknown: "se pueden pagar a plazo" }];
     await due();
     const [question] = await listQuestions("w1");
     expect(question.people.map((one) => one.id)).toEqual([person, first]);
@@ -484,7 +484,8 @@ describe.skipIf(!DATABASE_URL)("the AI in a conversation, on a real Postgres", (
     await write("empezar");
     answers = [{ action: "reply", message: "Eso te lo miro", unknown: "¿Hay parking?" }];
     await due();
-    expect(asked.at(-1)!.messages[0].content).toContain("ya están apuntadas: ¿Hay parking? ");
+    // What others asked stays out of this person's conversation.
+    expect(asked.at(-1)!.messages[0].content).not.toMatch(/parking|plazos/);
     expect(await listQuestions("w1")).toEqual([]);
     // What the owner says wins, and can be taken back.
     await savePerson("a1", first, { interest: "LOW" });
