@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@/app/generated/prisma/client";
 import { prisma } from "@/lib/db/client";
+import { audioIds, audioProblem } from "@/lib/flows/audios";
 import { createFlowSchema, findClashes, firstProblem } from "@/lib/flows/store";
 import { canManageWorkspace, getCurrentWorkspaceContext } from "@/lib/workspace-access";
 
@@ -41,10 +42,12 @@ export async function POST(request: NextRequest) {
   if (!parsed.success) return fail(firstProblem(parsed.error), 400);
   const account = await prisma.instagramAccount.findFirst({
     where: { id: parsed.data.instagramAccountId, workspaceId: context.workspaceId },
-    select: { id: true },
+    select: { id: true, workspaceId: true, provider: true },
   });
   if (!account) return fail("Esa cuenta de Instagram no está en este espacio", 404);
   const { steps, ...rest } = parsed.data;
+  const problem = await audioProblem(audioIds(steps), account);
+  if (problem) return fail(problem, 409);
   // Always born switched off: turning it on is a separate, deliberate step.
   const flow = await prisma.flow.create({
     data: {

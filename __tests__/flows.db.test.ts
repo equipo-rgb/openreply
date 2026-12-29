@@ -19,7 +19,7 @@ const state = vi.hoisted(() => ({
   db: undefined as unknown as import("../app/generated/prisma/client").PrismaClient,
   redis: new Map<string, string>(),
 }));
-const send = vi.hoisted(() => ({ text: vi.fn(), links: vi.fn(), replies: vi.fn(), follows: vi.fn() }));
+const send = vi.hoisted(() => ({ text: vi.fn(), links: vi.fn(), replies: vi.fn(), audio: vi.fn(), follows: vi.fn(), queued: vi.fn() }));
 
 vi.mock("@/lib/db/client", () => ({ get prisma() { return state.db; } }));
 vi.mock("@/lib/queue/client", () => ({
@@ -27,6 +27,9 @@ vi.mock("@/lib/queue/client", () => ({
     set: async (key: string, value: string) => state.redis.set(key, value),
     exists: async (key: string) => (state.redis.has(key) ? 1 : 0),
   }),
+  getDMQueue: () => ({ add: send.queued }),
+  FLOW_START_JOB_NAME: "flow-start",
+  AI_TURN_JOB_NAME: "ai-turn",
 }));
 vi.mock("@/lib/instagram/provider", () => ({
   createInstagramContext: async () => ({ provider: "META", instagramId: "ig" }),
@@ -34,10 +37,13 @@ vi.mock("@/lib/instagram/provider", () => ({
   getUserFollowStatus: send.follows,
   resolveRecipientName: async () => "laura",
   sendDirectMessage: send.text,
+  sendDirectMessageAudio: send.audio,
   sendDirectMessageWithLinkButton: send.links,
   sendDirectMessageWithReplyButtons: send.replies,
 }));
 
+import { handleFlowStart, startAfterResource } from "../lib/flows/after-resource";
+import { newAudioId } from "../lib/flows/audios";
 import { pauseAfterHumanReplies } from "../lib/flows/human-reply";
 import { handleFlowMessage, handleFlowTap, readAnswers, sweepFlows } from "../lib/flows/run";
 import { RateLimitError } from "../lib/meta/client";
@@ -51,14 +57,14 @@ const STEPS = [
 
 let person = "";
 let count = 0;
-const write = (text: string, extra: { inputId?: string; lastAttempt?: boolean; receivedAt?: Date } = {}) =>
-  handleFlowMessage({ instagramAccountId: "ig", accountConnectionId: "a1", contactId: person, inputId: extra.inputId ?? `mid_${++count}`, lastAttempt: extra.lastAttempt ?? false, text, receivedAt: extra.receivedAt ?? new Date() });
+const write = (text: string, extra: { inputId?: string; lastAttempt?: boolean; receivedAt?: Date; toStory?: boolean } = {}) =>
+  handleFlowMessage({ instagramAccountId: "ig", accountConnectionId: "a1", contactId: person, inputId: extra.inputId ?? `mid_${++count}`, lastAttempt: extra.lastAttempt ?? false, text, receivedAt: extra.receivedAt ?? new Date(), toStory: extra.toStory });
 const tap = (payload: string, inputId = `tap_${++count}`, contactId = person) =>
   handleFlowTap({ instagramAccountId: "ig", accountConnectionId: "a1", contactId, inputId, lastAttempt: false, payload });
 const runs = () => state.db.flowRun.findMany({ where: { contactId: person }, orderBy: { createdAt: "asc" } });
 const contact = () => state.db.flowContact.findUniqueOrThrow({ where: { instagramAccountId_contactId: { instagramAccountId: "a1", contactId: person } } });
 const button = (index: number, call = 0): string => send.replies.mock.calls[call][0].buttons[index].payload;
-const total = () => send.text.mock.calls.length + send.links.mock.calls.length + send.replies.mock.calls.length;
+const total = () => send.text.mock.calls.length + send.links.mock.calls.length + send.replies.mock.calls.length + send.audio.mock.calls.length;
 const humanSays = (text: string) =>
   pauseAfterHumanReplies([{ instagramAccountId: "ig", contactId: person, text }], new Map([["ig", { id: "a1" }]]));
 
@@ -85,7 +91,8 @@ describe.skipIf(!DATABASE_URL)("conversation flows on a real Postgres", () => {
   beforeEach(async () => {
     person = `persona_${++count}`;
     state.redis.clear();
-    for (const mock of [send.text, send.links, send.replies]) mock.mockReset().mockImplementation(async () => ({ message_id: `m_${++count}` }));
+    send.queued.mockReset();
+    for (const mock of [send.text, send.links, send.replies, send.audio]) mock.mockReset().mockImplementation(async () => ({ message_id: `m_${++count}` }));
     send.follows.mockReset().mockResolvedValue(false);
     await state.db.flow.update({ where: { id: "f1" }, data: { isActive: true } });
     await state.db.flow.deleteMany({ where: { id: { not: "f1" } } });
@@ -358,6 +365,161 @@ describe.skipIf(!DATABASE_URL)("conversation flows on a real Postgres", () => {
       await sweepFlows();
       expect(total()).toBe(0);
       expect((await contact()).followCheckAt).toBeNull();
+    });
+  });
+
+  const flow = (id: string, data: object) =>
+    state.db.flow.create({ data: { id, workspaceId: "w1", instagramAccountId: "a1", name: id, keywords: [], isActive: true, steps: [STEPS[2]], ...data } as never });
+
+  describe("audios", () => {
+    const audio = async (workspaceId = "w1") =>
+      (await state.db.flowAudio.create({ data: { id: newAudioId(), workspaceId, data: new Uint8Array([1, 2]), seconds: 7 } })).id;
+    const withAudio = async (id: string) =>
+      flow("voz", { keywords: ["VOZ"], steps: [{ id: "v", type: "question", text: "Qué te trae por aquí", audio: { id, seconds: 7 }, saveAs: "Busca", options: [], next: "f" }, STEPS[2]] });
+    const audioEcho = (mid: string) =>
+      pauseAfterHumanReplies([{ instagramAccountId: "ig", contactId: person, text: "", audio: true, mid }], new Map([["ig", { id: "a1" }]]));
+
+    it("goes out by its address, waits for the answer and is written down", async () => {
+      const id = await audio();
+      await withAudio(id);
+      await write("voz");
+      expect(send.audio.mock.calls[0][0]).toMatchObject({ userId: person, url: expect.stringMatching(new RegExp(`^https?://.+/api/audios/${id}\\.wav$`)) });
+      const [run] = await runs();
+      expect(run.status).toBe("WAITING");
+      expect(await state.db.flowSend.findFirst({ where: { runId: run.id } })).toMatchObject({ status: "SENT", text: "🎤 Audio: Qué te trae por aquí" });
+      await write("montar una web");
+      expect(send.text.mock.calls[0][0].message).toBe("Suerte");
+    });
+
+    it("does not take its own echo for a person, but does take a real one", async () => {
+      await withAudio(await audio());
+      await write("voz");
+      await audioEcho("cualquiera");
+      expect((await contact()).pausedUntil).toBeNull();
+      state.redis.clear();
+      const { messageId } = await state.db.flowSend.findFirstOrThrow({ where: { run: { contactId: person } } });
+      await audioEcho(messageId!);
+      expect((await contact()).pausedUntil).toBeNull();
+      await audioEcho("grabado_a_mano");
+      expect((await contact()).pausedUntil).not.toBeNull();
+    });
+
+    it("fails out loud when the recording is gone or belongs to someone else", async () => {
+      await state.db.workspace.create({ data: { id: "w2", name: "Ajeno", ownerId: "u1" } });
+      await withAudio(await audio("w2"));
+      await expect(write("voz", { lastAttempt: true })).rejects.toThrow("Vuelve a grabarlo");
+      expect(send.audio).not.toHaveBeenCalled();
+      expect((await runs())[0].status).toBe("FAILED");
+      await state.db.workspace.delete({ where: { id: "w2" } });
+    });
+
+    it("drops recordings nobody uses, after a while", async () => {
+      const [used, recent, unused, spoken] = [await audio(), await audio(), await audio(), await audio()];
+      await withAudio(spoken);
+      await write("voz");
+      await state.db.flow.update({ where: { id: "voz" }, data: { steps: [{ id: "v", type: "message", text: "", audio: { id: used, seconds: 7 }, links: [], next: null }] } });
+      await state.db.flowAudio.updateMany({ where: { id: { in: [used, unused, spoken] } }, data: { createdAt: new Date(Date.now() - 3 * 86_400_000) } });
+      await sweepFlows();
+      const left = (await state.db.flowAudio.findMany({ where: { id: { in: [used, recent, unused, spoken] } }, select: { id: true } })).map((row) => row.id);
+      expect(left.sort()).toEqual([used, recent, spoken].sort());
+    });
+  });
+
+  describe("after a campaign's resource", () => {
+    const deliver = (id = "c1", inputId = `mid_${++count}`) =>
+      startAfterResource({ automation: { id, name: "Guía", instagramAccountId: "a1" }, contactId: person, contactName: "laura", inputId });
+    const due = async (call = 0) => handleFlowStart(send.queued.mock.calls[call][1], false);
+    /** The tap that got them the resource, which is what opens the 24 hours. */
+    const reveal = () => tap("reveal:c1:open");
+
+    it("begins once its time comes, and only once in a while", async () => {
+      await flow("tras", { trigger: "RESOURCE", campaignIds: ["c1"], startDelayMinutes: 5 });
+      await reveal();
+      expect(await deliver("otra")).toBe(false);
+      expect(await deliver()).toBe(true);
+      expect(send.queued.mock.calls[0][2]).toMatchObject({ delay: 300_000 });
+      expect(total()).toBe(0);
+      expect(await deliver()).toBe(true);
+      await Promise.all([due(), due(), due(1)]);
+      expect(send.text.mock.calls.map((call) => call[0].message)).toEqual(["Suerte"]);
+      expect(await runs()).toMatchObject([{ status: "DONE", opening: "Guía", contactName: "laura" }]);
+      expect(await deliver()).toBe(false);
+    });
+
+    it("prefers the one made for that campaign", async () => {
+      await flow("todas", { trigger: "RESOURCE", matchAll: true });
+      await flow("una", { trigger: "RESOURCE", campaignIds: ["c1"] });
+      await deliver();
+      await deliver("c2");
+      expect(send.queued.mock.calls.map((call) => call[1].flowId)).toEqual(["una", "todas"]);
+    });
+
+    it.each([
+      ["someone answers by hand", () => humanSays("Ya te cuento yo")],
+      ["they ask to stop", () => write("baja")],
+      ["another conversation begins", () => write("empezar")],
+      ["it is switched off", () => state.db.flow.update({ where: { id: "tras" }, data: { isActive: false } })],
+    ])("stays quiet if %s meanwhile", async (_, meanwhile) => {
+      await flow("tras", { trigger: "RESOURCE", matchAll: true });
+      await reveal();
+      expect(await deliver()).toBe(true);
+      await meanwhile();
+      const before = total();
+      await due();
+      expect(total()).toBe(before);
+      expect((await runs()).filter((run) => run.flowId === "tras")).toHaveLength(0);
+    });
+
+    it("never spoils the delivery when something fails", async () => {
+      await flow("tras", { trigger: "RESOURCE", matchAll: true });
+      send.queued.mockRejectedValueOnce(new Error("sin Redis"));
+      expect(await deliver()).toBe(false);
+    });
+  });
+
+  describe("answers to stories", () => {
+    const story = (text: string) => write(text, { toStory: true });
+
+    it("begins with any written answer, once every thirty days", async () => {
+      await flow("historia", { trigger: "STORY", matchAll: true });
+      expect(await write("qué chulo")).toBe(false);
+      expect(await story("🔥🔥")).toBe(false);
+      expect(await story("qué chulo")).toBe(true);
+      expect(await runs()).toMatchObject([{ flowId: "historia", opening: "qué chulo" }]);
+      await state.db.flowRun.updateMany({ where: { contactId: person }, data: { createdAt: new Date(Date.now() - 20 * 86_400_000) } });
+      expect(await story("otra cosa")).toBe(false);
+      await state.db.flowRun.updateMany({ where: { contactId: person }, data: { createdAt: new Date(Date.now() - 31 * 86_400_000) } });
+      expect(await story("y esta")).toBe(true);
+    });
+
+    it("begins with its word only on a story, before the one for messages", async () => {
+      await flow("historia", { trigger: "STORY", keywords: ["EMPEZAR"] });
+      expect(await story("empezar")).toBe(true);
+      expect((await runs())[0].flowId).toBe("historia");
+      person = `${person}_b`;
+      expect(await write("empezar")).toBe(true);
+      expect((await runs())[0].flowId).toBe("f1");
+      person = `${person}_c`;
+      expect(await story("ni idea")).toBe(false);
+    });
+
+    it("leaves campaigns, people being answered by hand and those who left alone", async () => {
+      await flow("historia", { trigger: "STORY", matchAll: true });
+      await state.db.automation.create({ data: { workspaceId: "w1", instagramAccountId: "a1", name: "Guía", keywords: ["GUÍA"], dmMessage: "x", dmTriggerEnabled: true, matchAnyPost: true } });
+      expect(await story("quiero la guía")).toBe(false);
+      await humanSays("Hola, soy yo");
+      expect(await story("anda, gracias")).toBe(false);
+      person = `${person}_b`;
+      await write("baja");
+      expect(await story("qué chulo")).toBe(false);
+      expect(total()).toBe(0);
+    });
+
+    it("is the answer when a question was waiting", async () => {
+      await flow("historia", { trigger: "STORY", matchAll: true });
+      await write("empezar");
+      await story("tengo una tienda");
+      expect(await runs()).toMatchObject([{ flowId: "f1", status: "HUMAN" }]);
     });
   });
 });

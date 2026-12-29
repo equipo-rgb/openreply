@@ -6,6 +6,7 @@
  * choose between a "message" and a "question".
  */
 import {
+  audioOf,
   findStep,
   MAX_EXITS,
   MAX_OPTIONS,
@@ -14,6 +15,7 @@ import {
   reachableIds,
   type AiStep,
   type FlowStep,
+  type FlowTrigger,
   type QuestionStep,
 } from "./definition";
 
@@ -29,6 +31,7 @@ export type Output = "next" | `b${number}`;
 /** What to do there. "add" puts a new button in the box first. */
 export type Choice =
   | { do: "message"; at?: { x: number; y: number } }
+  | { do: "audio"; at?: { x: number; y: number } }
   | { do: "ai"; at?: { x: number; y: number } }
   | { do: "handoff"; at?: { x: number; y: number } }
   | { do: "link" }
@@ -42,7 +45,7 @@ export function readButtons(step: FlowStep): StepButton[] {
 
 /** Buttons of a message, or ways out of the AI. */
 export function maxButtons(step: FlowStep) {
-  return step.type === "handoff" ? 0 : step.type === "ai" ? MAX_EXITS : MAX_OPTIONS;
+  return step.type === "handoff" || audioOf(step) ? 0 : step.type === "ai" ? MAX_EXITS : MAX_OPTIONS;
 }
 
 /** True when some button leads somewhere, so the message has to wait. */
@@ -54,18 +57,18 @@ export function writeButtons(step: FlowStep, buttons: StepButton[]): FlowStep {
   if (step.type === "handoff") return step;
   if (step.type === "ai")
     return { ...step, options: buttons.map(({ title, next }) => ({ title, next })) };
-  const { id, at, tag, text, next } = step;
+  const { id, at, tag, text, audio, next } = step;
   const answers = buttons.some((button) => button.url === undefined);
   // Losing its last answer, it only keeps waiting if something comes after.
   if (answers || (step.type === "question" && (!hasAnswers(step) || next !== null)))
     return {
-      id, at, tag, text, next,
+      id, at, tag, text, audio, next,
       type: "question",
       saveAs: step.type === "question" ? step.saveAs : "",
       options: buttons,
     };
   return {
-    id, at, tag, text, next,
+    id, at, tag, text, audio, next,
     type: "message",
     links: buttons.map(({ title, url }) => ({ title, url: url ?? "" })),
   };
@@ -74,11 +77,11 @@ export function writeButtons(step: FlowStep, buttons: StepButton[]): FlowStep {
 /** Only for a message without answers: go on at once, or once they write. */
 export function setWaits(step: FlowStep, waits: boolean): FlowStep {
   if (step.type === "handoff" || step.type === "ai" || hasAnswers(step)) return step;
-  const { id, at, tag, text, next } = step;
+  const { id, at, tag, text, audio, next } = step;
   const buttons = readButtons(step);
   return waits
-    ? { id, at, tag, text, next, type: "question", saveAs: "", options: buttons }
-    : { id, at, tag, text, next, type: "message", links: buttons.map(({ title, url }) => ({ title, url: url ?? "" })) };
+    ? { id, at, tag, text, audio, next, type: "question", saveAs: "", options: buttons }
+    : { id, at, tag, text, audio, next, type: "message", links: buttons.map(({ title, url }) => ({ title, url: url ?? "" })) };
 }
 
 export function readOutput(step: FlowStep, output: Output): string | null {
@@ -105,6 +108,7 @@ export function missing(step: FlowStep): string | null {
     if (!step.text.trim()) return "Falta decirle qué tiene que conseguir";
     return buttons.some((button) => !button.title.trim()) ? "Falta el nombre de una salida" : null;
   }
+  if (step.audio) return step.audio.id ? null : "Falta grabar el audio";
   if (!step.text.trim()) return "Falta el texto";
   if (buttons.some((button) => !button.title.trim())) return "Falta el nombre de un botón";
   if (buttons.some((button) => button.url !== undefined && !/^https:\/\/\S+\.\S+/.test(button.url)))
@@ -162,7 +166,15 @@ export function choose(
   const created: FlowStep =
     choice.do === "handoff"
       ? { id, at: choice.at, type: "handoff", text: "" }
-      : { id, at: choice.at, type: "message", text: "", links: [], next: null };
+      : {
+          id,
+          at: choice.at,
+          type: "message",
+          text: "",
+          ...(choice.do === "audio" ? { audio: { id: "", seconds: 0 } } : {}),
+          links: [],
+          next: null,
+        };
   return { steps: put(writeOutput(step, place, id), [created]), created: id };
 }
 
@@ -192,14 +204,31 @@ export function startAt(steps: FlowStep[], id: string): FlowStep[] {
   return first ? [first, ...steps.filter((step) => step.id !== id)] : steps;
 }
 
-/** "Mensaje 2", counting only messages; the other boxes by what they do. */
+/** "Mensaje 2" or "Audio 1", each counted apart; the other boxes by what they do. */
 export function stepName(steps: FlowStep[], id: string): string {
   const robots = steps.filter((step) => step.type === "ai");
   const robot = robots.findIndex((step) => step.id === id);
   if (robot >= 0) return robots.length > 1 ? `Contesta la IA (${robot + 1})` : "Contesta la IA";
-  const messages = steps.filter((step) => step.type === "message" || step.type === "question");
+  const spoken = steps.filter((step) => audioOf(step));
+  const recording = spoken.findIndex((step) => step.id === id);
+  if (recording >= 0) return `Audio ${recording + 1}`;
+  const messages = steps.filter((step) => (step.type === "message" || step.type === "question") && !step.audio);
   const index = messages.findIndex((step) => step.id === id);
   return index >= 0 ? `Mensaje ${index + 1}` : "Te toca a ti";
+}
+
+/** When a conversation begins, in one line. */
+export function describeStart(flow: { trigger: FlowTrigger; keywords: string[]; matchAll: boolean; campaignIds: string[] }) {
+  const words = flow.keywords.join(", ");
+  const { length } = flow.campaignIds;
+  if (flow.trigger === "FOLLOW") return "Cuando empieza a seguirte";
+  if (flow.trigger === "STORY")
+    return flow.matchAll ? "Cuando contestan a una historia" : `Cuando contestan ${words} a una historia`;
+  if (flow.trigger === "RESOURCE")
+    return flow.matchAll
+      ? "Después de recibir el recurso de cualquier campaña"
+      : `Después de recibir el recurso de ${length} ${length === 1 ? "campaña" : "campañas"}`;
+  return `Cuando escriben ${words}`;
 }
 
 export const CARD_WIDTH = 264;

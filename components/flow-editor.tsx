@@ -7,16 +7,20 @@ import type { AccountOption } from "@/components/account-select";
 import FlowCanvas, { START } from "@/components/flow-canvas";
 import { StartForm, StepForm } from "@/components/flow-forms";
 import FlowPreview, { NEW_TRIAL, type Trial } from "@/components/flow-preview";
-import { findStep, reachableIds, type FlowStep } from "@/lib/flows/definition";
+import { findStep, reachableIds, type FlowStep, type FlowTrigger } from "@/lib/flows/definition";
 import { choose, removeStep, startAt, stepName, type Choice, type Output } from "@/lib/flows/edit";
 import { simulate } from "@/lib/flows/simulate";
 
 export interface FlowDraft {
   name: string;
   instagramAccountId: string;
-  trigger: "KEYWORD" | "FOLLOW";
+  trigger: FlowTrigger;
   keywords: string[];
   wholeWordMatch: boolean;
+  /** After any campaign, or with any answer to a story. */
+  matchAll: boolean;
+  campaignIds: string[];
+  startDelayMinutes: number;
   steps: FlowStep[];
 }
 
@@ -26,6 +30,9 @@ const STARTER: FlowDraft = {
   trigger: "KEYWORD",
   keywords: ["EMPEZAR"],
   wholeWordMatch: true,
+  matchAll: false,
+  campaignIds: [],
+  startDelayMinutes: 2,
   steps: [
     {
       id: "inicio",
@@ -146,8 +153,12 @@ export default function FlowEditor({
     }
   }
 
-  const opening =
-    draft.trigger === "FOLLOW" ? "(Empieza a seguirte)" : (draft.keywords[0] ?? "(Escribe una palabra)");
+  const opening = {
+    KEYWORD: draft.keywords[0] ?? "(Escribe una palabra)",
+    STORY: draft.matchAll ? "(Contesta a una historia)" : (draft.keywords[0] ?? "(Escribe una palabra)"),
+    RESOURCE: "(Acaba de recibir tu recurso)",
+    FOLLOW: "(Empieza a seguirte)",
+  }[draft.trigger];
   const startForm = <StartForm draft={draft} accounts={flowId ? undefined : accounts} onChange={change} />;
   const stepForm = (step: FlowStep) => (
     <StepForm

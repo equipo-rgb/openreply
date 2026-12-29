@@ -20,8 +20,9 @@ import {
 } from "@xyflow/react";
 import { createContext, use, useEffect, useRef, useState } from "react";
 import { describeStep } from "@/components/flow-forms";
+import { formatSeconds } from "@/components/audio-field";
 import type { FlowDraft } from "@/components/flow-editor";
-import { findStep, MAX_STEPS, reachableIds, type FlowStep } from "@/lib/flows/definition";
+import { audioOf, findStep, MAX_STEPS, reachableIds, type FlowStep } from "@/lib/flows/definition";
 import {
   arrange,
   CARD_WIDTH,
@@ -321,6 +322,12 @@ function NextMenu({
           <span aria-hidden="true">💬</span> Mandar otro mensaje
         </button>
       )}
+      {!full && (
+        <button type="button" className={item} onClick={() => onPick({ do: "audio", at: menu.at })}>
+          <span aria-hidden="true">🎤</span>
+          <span>Mandar un audio mío<span className="block text-xs text-muted">Lo grabas aquí o lo subes del móvil</span></span>
+        </button>
+      )}
       {!full && !robot && (
         <button type="button" className={item} onClick={() => onPick({ do: "ai", at: menu.at })}>
           <span aria-hidden="true">🤖</span>
@@ -365,9 +372,18 @@ function StartBox({ selected }: NodeProps) {
       <div className="space-y-2 p-3 text-sm">
         {draft.trigger === "FOLLOW" ? (
           <p>Cuando alguien empieza a seguirte</p>
+        ) : draft.trigger === "RESOURCE" ? (
+          <>
+            <p>Cuando alguien comenta un reel y recibe el recurso</p>
+            <p className={`text-xs ${draft.matchAll || draft.campaignIds.length > 0 ? "text-muted" : "text-warning"}`}>
+              {draft.matchAll ? "En todas tus campañas" : draft.campaignIds.length === 0 ? "Falta elegir la campaña" : `En ${draft.campaignIds.length} ${draft.campaignIds.length === 1 ? "campaña" : "campañas"}`}
+            </p>
+          </>
+        ) : draft.trigger === "STORY" && draft.matchAll ? (
+          <p>Cuando alguien contesta a una historia</p>
         ) : (
           <>
-            <p>Cuando alguien te escribe la palabra</p>
+            <p>{draft.trigger === "STORY" ? "Cuando alguien contesta a una historia con la palabra" : "Cuando alguien te escribe la palabra"}</p>
             <p className="flex flex-wrap gap-1">
               {draft.keywords.map((keyword) => (
                 <span key={keyword} className="rounded-md bg-accent/15 px-2 py-1 text-xs font-semibold text-accent">{keyword}</span>
@@ -395,6 +411,7 @@ function StepBox({ id, selected }: NodeProps) {
   const problem = missing(step);
   const lost = !reachableIds(steps).has(id);
   const buttons = readButtons(step);
+  const audio = audioOf(step);
   const dot = (output: Output) => {
     const joined = readOutput(step, output) !== null;
     return (
@@ -415,13 +432,14 @@ function StepBox({ id, selected }: NodeProps) {
     <div className={`flow-box ${selected ? "is-selected" : ""} ${step.type === "handoff" ? "is-person" : step.type === "ai" ? "is-ai" : ""}`} style={{ width: CARD_WIDTH }}>
       <Handle type="target" position={Position.Left} className="flow-entry" isConnectableStart={false} />
       <p className="flow-title">
-        <span aria-hidden="true">{step.type === "handoff" ? "🙋" : step.type === "ai" ? "🤖" : "💬"}</span>
+        <span aria-hidden="true">{step.type === "handoff" ? "🙋" : step.type === "ai" ? "🤖" : audio ? "🎤" : "💬"}</span>
         {stepName(steps, id)}
       </p>
       <div className="p-3">
         <div className="space-y-2 text-sm">
-          {(step.text || step.type !== "handoff") && (
-            <p className={`line-clamp-6 whitespace-pre-wrap break-words rounded-xl bg-surface-hover px-3 py-2 ${step.text ? "" : "text-muted"}`}>{step.text.replaceAll("{username}", "(su usuario)") || (step.type === "ai" ? "Toca para decirle qué tiene que conseguir" : "Toca para escribir el mensaje")}</p>
+          {audio && audio.id && <p className="rounded-xl bg-accent/15 px-3 py-2 font-medium text-accent">▶ <span className="ui-tabular">{formatSeconds(audio.seconds)}</span></p>}
+          {(step.text || (step.type !== "handoff" && !audio?.id)) && (
+            <p className={`line-clamp-6 whitespace-pre-wrap break-words rounded-xl bg-surface-hover px-3 py-2 ${step.text ? "" : "text-muted"}`}>{step.text.replaceAll("{username}", "(su usuario)") || (step.type === "ai" ? "Toca para decirle qué tiene que conseguir" : audio ? "Toca para grabar el audio" : "Toca para escribir el mensaje")}</p>
           )}
           {step.type === "ai" && buttons.length > 0 && <p className="text-xs text-muted">La IA elige una de estas salidas:</p>}
           {buttons.map((button, index) => (

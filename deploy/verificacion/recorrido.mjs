@@ -68,8 +68,8 @@ const comentar = (id, media, texto, persona = `persona_${id}`) =>
   webhook({ changes: [{ field: "comments", value: { id, text: texto, from: { id: persona, username: persona }, media: { id: media } } }] });
 const pulsar = (persona, payload, mid) =>
   webhook({ messaging: [{ sender: { id: persona }, recipient: { id: IG }, timestamp: Date.now(), postback: { mid, title: "x", payload } }] });
-const escribir = (persona, texto, mid) =>
-  webhook({ messaging: [{ sender: { id: persona }, recipient: { id: IG }, timestamp: Date.now(), message: { mid, text: texto } }] });
+const escribir = (persona, texto, mid, extra) =>
+  webhook({ messaging: [{ sender: { id: persona }, recipient: { id: IG }, timestamp: Date.now(), message: { mid, text: texto, ...extra } }] });
 
 function cifrar(texto) {
   const iv = randomBytes(Number(process.env.IV_BYTES ?? 16));
@@ -434,6 +434,133 @@ async function inteligencia(e) {
   writeFileSync(ESTADO, JSON.stringify({ ...estado, ids: { ...estado.ids, conIa: flujo.id } }));
 }
 
+// Un audio de dos segundos, como el que sale del editor.
+function wav(segundos = 2) {
+  const datos = Buffer.alloc(24_000 * 2 * segundos);
+  for (let i = 0; i < datos.length / 2; i += 1) datos.writeInt16LE(Math.round(9000 * Math.sin(i / 9)), i * 2);
+  const cabecera = Buffer.alloc(44);
+  cabecera.write("RIFF", 0); cabecera.writeUInt32LE(36 + datos.length, 4); cabecera.write("WAVEfmt ", 8);
+  cabecera.writeUInt32LE(16, 16); cabecera.writeUInt16LE(1, 20); cabecera.writeUInt16LE(1, 22);
+  cabecera.writeUInt32LE(24_000, 24); cabecera.writeUInt32LE(48_000, 28); cabecera.writeUInt16LE(2, 32); cabecera.writeUInt16LE(16, 34);
+  cabecera.write("data", 36); cabecera.writeUInt32LE(datos.length, 40);
+  return Buffer.concat([cabecera, datos]);
+}
+
+// Audios grabados, y conversaciones que empiezan tras el recurso de una
+// campaña o al contestar a una historia.
+async function audiosYArranques(e) {
+  const cookie = "authjs.session-token=sesion-de-prueba";
+  const web = async (ruta, metodo = "GET", dato) => {
+    const r = await fetch(`${BASE}/api/flows${ruta}`, { method: metodo, headers: { cookie, "content-type": "application/json" }, body: dato && JSON.stringify(dato) });
+    return { estado: r.status, ...(await r.json()) };
+  };
+  const mensajes = async () => (await enviados()).filter((l) => l.borde === "messages").map((l) => l.enviado.message);
+  const subir = (cuerpo, cabeceras = { cookie }) => fetch(`${BASE}/api/audios`, { method: "POST", headers: cabeceras, body: cuerpo, redirect: "manual" });
+
+  const sonido = wav();
+  assert.equal((await subir(sonido, {})).status, 401);
+  assert.equal((await subir(Buffer.from("<script>".repeat(40)))).status, 400);
+  assert.equal((await subir(Buffer.alloc(7_000_000))).status, 413);
+  const subido = await subir(sonido);
+  assert.equal(subido.status, 201);
+  const audio = (await subido.json()).data;
+  assert.equal(audio.seconds, 2);
+  const publico = `${BASE}/api/audios/${audio.id}.wav`;
+  const entero = await fetch(publico);
+  assert.equal(entero.headers.get("content-type"), "audio/wav");
+  assert.ok(Buffer.from(await entero.arrayBuffer()).equals(sonido));
+  const trozo = await fetch(publico, { headers: { range: "bytes=0-1" } });
+  assert.deepEqual([trozo.status, trozo.headers.get("content-range"), (await trozo.arrayBuffer()).byteLength], [206, `bytes 0-1/${sonido.length}`, 2]);
+  assert.equal((await fetch(`${BASE}/api/audios/${"x".repeat(32)}.wav`)).status, 404);
+  ok("los audios se guardan con sesión, se escuchan por su dirección secreta y nada que no sea un audio entra");
+
+  const campanas = (await web("/campaigns?account=a1")).data;
+  assert.equal(campanas.find((c) => c.id === e.ids.apertura).canTalk, true);
+  assert.equal(campanas.find((c) => c.id === e.ids.botones).canTalk, false);
+  assert.deepEqual((await web("/campaigns?account=otra")).data, []);
+  const pasosAudio = (id) => [
+    { id: "v", type: "question", text: "Qué te trae por aquí", audio: { id, seconds: 2 }, saveAs: "Qué busca", options: [], next: "g" },
+    { id: "g", type: "message", text: "Gracias, te leo", links: [], next: null },
+  ];
+  const base = { instagramAccountId: "a1", keywords: [], wholeWordMatch: true };
+  assert.equal((await web("", "POST", { ...base, name: "x", trigger: "RESOURCE", steps: pasosAudio("x".repeat(32)) , matchAll: true })).estado, 409);
+  assert.equal((await web("", "POST", { ...base, name: "x", trigger: "RESOURCE", steps: pasosAudio(audio.id) })).estado, 400);
+  const tras = await web("", "POST", { ...base, name: "Después del recurso", trigger: "RESOURCE", campaignIds: [e.ids.apertura], startDelayMinutes: 0, steps: pasosAudio(audio.id) });
+  assert.equal(tras.estado, 201, JSON.stringify(tras));
+
+  // Apagada, la campaña hace lo de siempre: recurso y mensaje de después.
+  const pedir = async (n) => {
+    await falso("/__vaciar");
+    await comentar(`c_t${n}`, "m_apertura", "nod", `persona_t${n}`);
+    await hasta(async () => (await mensajes()).length === 1, "apertura");
+    await falso("/__vaciar");
+    await pulsar(`persona_t${n}`, `reveal:${e.ids.apertura}:open`, `t_toque${n}`);
+    await hasta(async () => (await mensajes()).length >= 2, "recurso y lo que va detrás");
+    await espera(2500);
+    return mensajes();
+  };
+  const apagada = await pedir(1);
+  assert.equal(apagada.length, 2);
+  assert.equal(apagada[1].text, "Gracias por escribir");
+  assert.equal((await web(`/${tras.data.id}`, "PATCH", { isActive: true })).estado, 200);
+  const encendida = await pedir(2);
+  assert.equal(encendida.length, 2, "el audio va en lugar del mensaje de después");
+  assert.match(JSON.stringify(encendida[0]), /El recurso/);
+  assert.equal(encendida[1].attachment.type, "audio");
+  assert.deepEqual(Object.keys(encendida[1]), ["attachment"]);
+  const bajado = await fetch(encendida[1].attachment.payload.url.replace("localhost", "127.0.0.1"));
+  assert.ok(Buffer.from(await bajado.arrayBuffer()).equals(sonido), "Instagram se baja el mismo audio");
+  ok("tras el recurso de la campaña elegida empieza la conversación con el audio, en vez del mensaje de después");
+
+  const pausa = async () => (await q(`select "pausedUntil" p from "FlowContact" where "contactId"='persona_t2'`))[0]?.p ?? null;
+  const ecoAudio = (mid) => webhook({ messaging: [{ sender: { id: IG }, recipient: { id: "persona_t2" }, message: { mid, is_echo: true, attachments: [{ type: "audio", payload: { url: "https://ejemplo.test/a" } }] } }] });
+  const { m: suyo } = (await q(`select s."messageId" m from "FlowSend" s join "FlowRun" r on r.id=s."runId" where r."contactId"='persona_t2'`))[0];
+  await ecoAudio(suyo);
+  await espera(1500);
+  assert.equal(await pausa(), null, "su propio audio no cuenta como una persona");
+  await falso("/__vaciar");
+  await escribir("persona_t2", "quiero montar una web", "t_respuesta");
+  await hasta(async () => (await mensajes())[0]?.text === "Gracias, te leo", "sigue tras contestar al audio");
+  // Pasados los dos minutos del aviso, otro audio lo ha grabado alguien.
+  await espera(1000);
+  await q(`update "FlowRun" set status='DONE' where "contactId"='persona_t2'`);
+  await falso("/__vaciar");
+  await escribir("persona_t2", "08", "t_otra_vez");
+  await hasta(async () => /El recurso/.test(JSON.stringify(await mensajes())), "el recurso otra vez");
+  await espera(4000);
+  assert.ok(!(await mensajes()).some((m) => m.attachment?.type === "audio"), "una vez cada 30 días");
+  ok("contestar al audio sigue la conversación, su propio aviso no la pausa y no se repite");
+
+  const historia = await web("", "POST", { ...base, name: "Contestan a una historia", trigger: "STORY", matchAll: true, steps: [{ id: "h", type: "message", text: "Me alegro de que te guste", links: [], next: null }] });
+  assert.equal(historia.estado, 201, JSON.stringify(historia));
+  const deHistoria = { reply_to: { story: { id: "h1", url: "https://ejemplo.test/h" } } };
+  await falso("/__vaciar");
+  await escribir("persona_h1", "qué chulo", "h_0", deHistoria);
+  await espera(2500);
+  assert.equal((await mensajes()).length, 0, "apagada no contesta");
+  await web(`/${historia.data.id}`, "PATCH", { isActive: true });
+  await escribir("persona_h1", "😍😍", "h_1", deHistoria);
+  await escribir("persona_h1", "qué chulo", "h_2");
+  await espera(2500);
+  assert.equal((await mensajes()).length, 0, "ni a emojis ni a mensajes normales");
+  await Promise.all([1, 2].map(() => escribir("persona_h1", "qué chulo", "h_3", deHistoria)));
+  await hasta(async () => (await mensajes()).length === 1, "respuesta a la historia");
+  await escribir("persona_h1", "y esta también", "h_4", deHistoria);
+  await espera(2500);
+  assert.deepEqual((await mensajes()).map((m) => m.text), ["Me alegro de que te guste"]);
+  await falso("/__vaciar");
+  await escribir("persona_h2", "08", "h_5", deHistoria);
+  assert.match(JSON.stringify(await hasta(async () => (await mensajes())[0], "la campaña manda")), /El recurso/);
+  ok("contestar a una historia empieza su conversación una vez, sin pisar a las campañas");
+
+  for (const id of [tras.data.id, historia.data.id]) {
+    await web(`/${id}`, "PATCH", { isActive: false });
+    assert.equal((await fetch(`${BASE}/flows/${id}`, { headers: { cookie }, redirect: "manual" })).status, 200);
+  }
+  const estado = JSON.parse(readFileSync(ESTADO, "utf8"));
+  writeFileSync(ESTADO, JSON.stringify({ ...estado, ids: { ...estado.ids, conAudio: tras.data.id, deHistoria: historia.data.id } }));
+}
+
 if (fase === "preparar") {
   await q(`insert into "User"(id,email,"updatedAt") values('u1','prueba@ejemplo.test',now())`);
   await q(`insert into "Workspace"(id,name,"ownerId","updatedAt") values('w1','Espacio de prueba','u1',now())`);
@@ -591,6 +718,7 @@ if (fase === "verificar") {
 
   await conversaciones(e);
   await inteligencia(e);
+  await audiosYArranques(e);
 
   const { salidas } = await falso("/__log");
   console.log("  intentos de salida fuera de Instagram:", JSON.stringify([...new Set(salidas.map((s) => s.host))]));
@@ -618,6 +746,11 @@ if (fase === "rollback") {
   assert.equal((await mensajes()).length, 0);
   const r = await crear("tras-volver", { ...CAMPANAS.simple, keywords: ["VUELTA"] });
   assert.equal(r.estado, 201);
+  // Las que empiezan por un recurso o una historia no las entiende: apagadas no
+  // estorban, y con el SQL del README dejan de romper su lista.
+  await q(`update "Flow" set trigger='KEYWORD', keywords='{}' where trigger in ('RESOURCE','STORY')`);
+  const lista = await fetch(`${BASE}/api/flows`, { headers: { cookie: "authjs.session-token=sesion-de-prueba" } });
+  assert.equal(lista.status, 200);
   ok("la versión de vuelta atrás funciona con la base migrada y con los botones de la nueva");
 }
 

@@ -4,12 +4,16 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import FlowSwitch from "@/components/flow-switch";
+import type { FlowTrigger } from "@/lib/flows/definition";
+import { describeStart } from "@/lib/flows/edit";
 
 interface FlowRow {
   id: string;
   name: string;
-  trigger: "KEYWORD" | "FOLLOW";
+  trigger: FlowTrigger;
   keywords: string[];
+  matchAll: boolean;
+  campaignIds: string[];
   isActive: boolean;
   steps: unknown[];
   instagramAccount: { username: string };
@@ -42,7 +46,7 @@ export default function FlowsPage() {
     <div className="space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <p className="max-w-xl text-sm text-muted">
-          Alguien te escribe una palabra y OpenReply conversa: pregunta, ofrece botones, manda el enlace y te avisa cuando toca que contestes tú.
+          Alguien te escribe, comenta un reel o contesta a una historia y OpenReply conversa: pregunta, manda audios tuyos y enlaces, y te avisa cuando toca que contestes tú.
         </p>
         <Link href="/flows/new" className="ui-button ui-button-primary shrink-0">Nueva conversación</Link>
       </div>
@@ -83,7 +87,7 @@ export default function FlowsPage() {
                   </span>
                 </span>
                 <span className="mt-2 block text-sm text-muted">
-                  {flow.trigger === "FOLLOW" ? "Cuando empieza a seguirte" : `Cuando escriben ${flow.keywords.join(", ")}`}
+                  {describeStart(flow)}
                 </span>
                 <span className="mt-2 block text-xs text-muted ui-tabular">
                   {total === 0

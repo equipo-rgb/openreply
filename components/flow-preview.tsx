@@ -2,6 +2,7 @@
 
 /** A chat you can try out while editing. Nothing here reaches Instagram. */
 import Link from "next/link";
+import { AudioLine } from "@/components/audio-field";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { Decision } from "@/lib/ai/think";
 import type { FlowStep } from "@/lib/flows/definition";
@@ -95,7 +96,8 @@ export default function FlowPreview({
                 line.from === "person" ? "self-end bg-accent text-black" : "self-start bg-surface-hover"
               }`}
             >
-              <p className="whitespace-pre-wrap break-words px-4 py-2">{line.text || "…"}</p>
+              {line.audio && <AudioLine audio={line.audio} />}
+              {(line.text || !line.audio) && <p className={`whitespace-pre-wrap break-words px-4 py-2 ${line.audio ? "pt-0 text-xs text-muted" : ""}`}>{line.text || "…"}</p>}
               {line.buttons?.map(({ title, link }, i) => link ? (
                 <span key={i} className="block border-t border-border px-4 py-2 text-center font-medium text-accent">
                   {title || "Botón"} <span aria-hidden="true">↗</span>

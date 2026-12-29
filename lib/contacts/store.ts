@@ -4,7 +4,7 @@
  */
 import { prisma } from "@/lib/db/client";
 import { readSaid } from "@/lib/flows/ai-queue";
-import { findStep, parseSteps } from "@/lib/flows/definition";
+import { findStep, parseSteps, type FlowTrigger } from "@/lib/flows/definition";
 import { readAnswers } from "@/lib/flows/run";
 import { recipientTokens } from "@/lib/tracking/server";
 import type { Contact } from "./filter";
@@ -13,6 +13,14 @@ const key = (accountId: string, personId: string) => `${accountId}:${personId}`;
 
 /** Names given to the AI's own notes, which are not answers of the person. */
 const INTERNAL = new Set(["Camino", "Motivo"]);
+
+/** What set a conversation off, after its name in the history. */
+const HOW: Record<FlowTrigger, (opening: string | null) => string> = {
+  KEYWORD: (opening) => (opening ? ` escribiendo «${opening.slice(0, 120)}»` : ""),
+  STORY: (opening) => (opening ? ` al contestar a una historia: «${opening.slice(0, 120)}»` : " al contestar a una historia"),
+  RESOURCE: (opening) => (opening ? ` después de recibir «${opening}»` : " después de un recurso"),
+  FOLLOW: () => " al empezar a seguirte",
+};
 
 export async function listContacts(
   workspaceId: string,
@@ -144,7 +152,7 @@ export async function readHistory(accountId: string, personId: string): Promise<
       where: { instagramAccountId: accountId, contactId: personId },
       orderBy: { createdAt: "desc" },
       take: 30,
-      include: { flow: { select: { name: true } }, sends: true, aiTurns: true },
+      include: { flow: { select: { name: true, trigger: true } }, sends: true, aiTurns: true },
     }),
   ]);
   const moments: Moment[] = [
@@ -161,7 +169,7 @@ export async function readHistory(accountId: string, personId: string): Promise<
   ];
   for (const run of runs) {
     const steps = parseSteps(run.steps) ?? [];
-    moments.push({ at: run.createdAt.toISOString(), kind: "asked", text: `Empezó la conversación «${run.flow.name}»` });
+    moments.push({ at: run.createdAt.toISOString(), kind: "asked", text: `Empezó la conversación «${run.flow.name}»${HOW[run.flow.trigger](run.opening)}` });
     for (const send of run.sends)
       if (send.text)
         moments.push(

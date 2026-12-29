@@ -80,6 +80,20 @@ export interface ProcessMessageJob {
   senderId: string;
   /** Set when its wait is over (lib/flows/resend.ts). */
   resendId?: string;
+  /** Written as an answer to a story. */
+  toStory?: boolean;
+}
+
+// A conversation that begins some minutes after a campaign's resource
+// (lib/flows/after-resource.ts).
+export interface FlowStartJob {
+  accountConnectionId?: undefined;
+  instagramAccountId?: undefined;
+  flowId: string;
+  contactId: string;
+  contactName: string | null;
+  campaign: string;
+  startedBy: string;
 }
 
 // The AI's next answer in a conversation (lib/flows/ai-turns.ts).
@@ -94,12 +108,14 @@ export type DmQueueJob =
   | ProcessPostbackJob
   | ProcessFollowUpJob
   | ProcessMessageJob
-  | AiTurnJob;
+  | AiTurnJob
+  | FlowStartJob;
 
 export const POSTBACK_JOB_NAME = "process-postback";
 export const FOLLOWUP_JOB_NAME = "process-followup";
 export const MESSAGE_JOB_NAME = "process-message";
 export const AI_TURN_JOB_NAME = "ai-turn";
+export const FLOW_START_JOB_NAME = "flow-start";
 
 let dmQueue: Queue<DmQueueJob> | null = null;
 

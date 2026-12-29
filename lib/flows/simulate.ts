@@ -1,6 +1,7 @@
 /** Walks a flow without sending anything, for the preview in the editor. */
 import type { Decision, Line } from "@/lib/ai/think";
 import {
+  audioText,
   findStep,
   MAX_STEPS,
   renderFlowText,
@@ -13,6 +14,8 @@ import {
 export interface PreviewLine {
   from: "account" | "person" | "note";
   text: string;
+  /** Played instead of the text, which is then what it says. */
+  audio?: { id: string; seconds: number };
   buttons?: Array<{ title: string; link: boolean }>;
 }
 
@@ -79,13 +82,14 @@ export function simulate(
       return stop();
     }
     if (step.type === "message") {
-      lines.push({ from: "account", text, buttons: step.links.map(({ title }) => ({ title, link: true })) });
+      lines.push({ from: "account", text, audio: step.audio, buttons: step.links.map(({ title }) => ({ title, link: true })) });
       step = findStep(steps, step.next);
       continue;
     }
     lines.push({
       from: "account",
       text,
+      audio: step.audio,
       buttons: step.options.map(({ title, url }) => ({ title, link: url !== undefined })),
     });
     const reply = pending.shift();
@@ -104,6 +108,8 @@ const HANDED_OVER = "A partir de aquí te toca a ti. Te llega un aviso a Slack."
 export function asConversation(opening: string, lines: PreviewLine[]): Line[] {
   return [
     { from: "person", text: opening },
-    ...lines.flatMap(({ from, text }): Line[] => (from === "note" || !text ? [] : [{ from, text }])),
+    ...lines.flatMap(({ from, text, audio }): Line[] =>
+      from === "note" || (!text && !audio) ? [] : [{ from, text: audio ? audioText(text) : text }]
+    ),
   ];
 }

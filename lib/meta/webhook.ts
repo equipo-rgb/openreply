@@ -83,6 +83,7 @@ interface WebhookEntry {
       is_deleted?: boolean;
       is_unsupported?: boolean;
       attachments?: Array<{ type?: string }>;
+      reply_to?: { mid?: string; story?: { id?: string } };
     };
   }>;
 }
@@ -92,6 +93,8 @@ export interface WebhookMessageEvent {
   messageId: string;
   messageText: string;
   senderId: string;
+  /** D-IA: written as an answer to one of the account's stories. */
+  toStory?: boolean;
 }
 
 export interface WebhookPostbackEvent {
@@ -233,6 +236,7 @@ export function parseMessageEvents(
         messageId,
         messageText: text,
         senderId,
+        ...(message.reply_to?.story ? { toStory: true } : {}),
       });
     }
   }
@@ -246,7 +250,7 @@ export function parseMessageEvents(
  */
 export function parseEchoEvents(
   payload: WebhookPayload
-): Array<{ instagramAccountId: string; contactId: string; text: string }> {
+): Array<{ instagramAccountId: string; contactId: string; text: string; mid?: string; audio?: boolean }> {
   if (payload.object !== "instagram") return [];
   return (payload.entry ?? []).flatMap((entry) =>
     (entry.messaging ?? []).flatMap(({ message, recipient }) => {
@@ -258,6 +262,8 @@ export function parseEchoEvents(
           instagramAccountId: entry.id,
           contactId: recipient.id,
           text: message.text ?? "",
+          mid: message.mid,
+          audio: message.attachments?.some((item) => item.type === "audio") ?? false,
         },
       ];
     })

@@ -75,6 +75,9 @@ export default function FlowPage() {
           trigger: flow.trigger,
           keywords: flow.keywords,
           wholeWordMatch: flow.wholeWordMatch,
+          matchAll: flow.matchAll,
+          campaignIds: flow.campaignIds,
+          startDelayMinutes: flow.startDelayMinutes,
           steps: flow.steps,
         }}
         toolbar={

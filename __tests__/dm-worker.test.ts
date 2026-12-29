@@ -20,6 +20,8 @@ const {
   mockQueueAdd,
   mockReserveWorkspaceDMSend,
   mockReleaseWorkspaceDMReservation,
+  mockStartAfterResource,
+  mockHandleFlowStart,
 } = vi.hoisted(() => ({
   mockPrisma: {
     zernioConnection: { findUnique: vi.fn() },
@@ -61,6 +63,8 @@ const {
   mockQueueAdd: vi.fn(),
   mockReserveWorkspaceDMSend: vi.fn(),
   mockReleaseWorkspaceDMReservation: vi.fn(),
+  mockStartAfterResource: vi.fn(),
+  mockHandleFlowStart: vi.fn(),
 }));
 
 vi.mock("@/lib/db/client", () => ({
@@ -126,6 +130,11 @@ vi.mock("@/lib/flows/run", () => ({
   handleFlowTap: async () => false,
 }));
 
+vi.mock("@/lib/flows/after-resource", () => ({
+  startAfterResource: mockStartAfterResource,
+  handleFlowStart: mockHandleFlowStart,
+}));
+
 vi.mock("@/lib/flows/resend", () => ({
   openResend: async () => false,
   settleResend: async (id: string) => ({ kind: "send", automationId: id }),
@@ -144,6 +153,7 @@ vi.mock("@/lib/queue/client", () => ({
   FOLLOWUP_JOB_NAME: "process-followup",
   MESSAGE_JOB_NAME: "process-message",
   AI_TURN_JOB_NAME: "ai-turn",
+  FLOW_START_JOB_NAME: "flow-start",
 }));
 
 vi.mock("bullmq", () => {
@@ -247,6 +257,7 @@ function createMockPostbackJob(
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockStartAfterResource.mockResolvedValue(false);
   mockPrisma.postbackDelivery.create.mockReset().mockResolvedValue({});
   mockPrisma.postbackDelivery.delete.mockReset().mockResolvedValue({});
 
@@ -2178,4 +2189,70 @@ it("retains the public reply claim if sending succeeded but its log write failed
   await process({ ...createMockJob(), id: "next-poll" });
   expect(sendCommentReply).toHaveBeenCalledTimes(1);
   expect(mockSendPrivateReply).toHaveBeenCalledTimes(1);
+});
+
+describe("DM Worker — a conversation after the resource", () => {
+  const campaign = {
+    ...mockAutomation,
+    name: "Guía",
+    dmTriggerEnabled: true,
+    requireFollow: false,
+    followPromptMessage: null,
+    followPromptButtonLabel: null,
+    followUpEnabled: true,
+    followUpMessage: "Gracias",
+    followUpDelayMinutes: 3,
+  };
+  const tapJob = (extra: Record<string, unknown> = {}) => ({
+    name: "process-postback",
+    data: { instagramAccountId: "ig_456", userId: "commenter_999", payload: "reveal:auto_789:open", mid: "mid_tap", ...extra },
+    id: "postback_1",
+    attemptsMade: 0,
+  });
+  const messageJob = (extra: Record<string, unknown> = {}) => ({
+    name: "process-message",
+    data: { instagramAccountId: "ig_456", messageId: "mid_dm", messageText: "LINK", senderId: "commenter_999", ...extra },
+    id: "message_1",
+    attemptsMade: 0,
+  });
+  const followUps = () => mockQueueAdd.mock.calls.filter(([name]) => name === "process-followup");
+
+  beforeEach(() => {
+    mockPrisma.automation.findFirst.mockResolvedValue(campaign);
+    mockPrisma.automation.findMany.mockResolvedValue([campaign]);
+  });
+
+  it.each([
+    ["a tap", tapJob, "mid_tap"],
+    ["a message", messageJob, "mid_dm"],
+  ])("speaks instead of the follow-up after %s", async (_, job, inputId) => {
+    await getProcessor()(job());
+    expect(mockStartAfterResource).toHaveBeenCalledWith(
+      expect.objectContaining({ automation: expect.objectContaining({ id: "auto_789" }), contactId: "commenter_999", inputId })
+    );
+    expect(followUps()).toHaveLength(1);
+    mockQueueAdd.mockClear();
+    mockStartAfterResource.mockResolvedValue(true);
+    await getProcessor()(job());
+    expect(followUps()).toHaveLength(0);
+  });
+
+  it("does not start for someone who only read, nor for a resource sent again", async () => {
+    await getProcessor()(tapJob({ fallback: true, mid: undefined }));
+    await getProcessor()(messageJob({ resendId: "auto_789" }));
+    expect(mockSendDirectMessage).toHaveBeenCalledTimes(2);
+    expect(mockStartAfterResource).not.toHaveBeenCalled();
+  });
+
+  it("does not start when the resource was refused", async () => {
+    mockSendDirectMessage.mockRejectedValueOnce(new RateLimitError("tope"));
+    await expect(getProcessor()(tapJob())).rejects.toThrow("tope");
+    expect(mockStartAfterResource).not.toHaveBeenCalled();
+  });
+
+  it("runs the start when its time comes", async () => {
+    const data = { flowId: "f", contactId: "p", contactName: null, campaign: "Guía", startedBy: "resource:1" };
+    await getProcessor()({ name: "flow-start", data, id: "flowstart_1", attemptsMade: 0 });
+    expect(mockHandleFlowStart).toHaveBeenCalledWith(data, expect.any(Boolean));
+  });
 });

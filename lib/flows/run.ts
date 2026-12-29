@@ -24,18 +24,23 @@ import {
   hasInstagramCredentials,
   resolveRecipientName,
   sendDirectMessage,
+  sendDirectMessageAudio,
   sendDirectMessageWithLinkButton,
   sendDirectMessageWithReplyButtons,
   type InstagramContext,
 } from "@/lib/instagram/provider";
 import { matchKeywords } from "@/lib/utils/keyword-matcher";
 import { openTurn, queueTurn, type OpenTurn } from "./ai-queue";
+import { audioUrl, sweepAudios } from "./audios";
 import {
+  audioOf,
+  audioText,
   buildPayload,
   findStep,
   isExactKeyword,
   isOptOut,
   MAX_STEPS,
+  normalize,
   optionIndex,
   parsePayload,
   parseSteps,
@@ -44,7 +49,7 @@ import {
   type FlowStep,
   type Resolved,
 } from "./definition";
-import { HUMAN_PAUSE_MS } from "./human-reply";
+import { HUMAN_PAUSE_MS, noteAutomaticAudio } from "./human-reply";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -52,6 +57,8 @@ const HOUR = 60 * MINUTE;
 export const WINDOW_MS = 24 * HOUR;
 /** The same person repeating the word, or tapping twice, within this is one go. */
 const REPEAT_MS = 60_000;
+/** A conversation nobody asked for by its word does not come back before this. */
+export const UNASKED_MS = 30 * 24 * HOUR;
 /** A run still marked as sending after this lost its worker: retries are long over. */
 const ORPHAN_MS = HOUR;
 /** When to look again whether someone who wrote has started following. */
@@ -82,7 +89,7 @@ type Decision =
   | { kind: "turn"; turn: OpenTurn }
   | { kind: "run"; runId: string };
 
-const IGNORE: Decision = { kind: "ignore" };
+export const IGNORE: Decision = { kind: "ignore" };
 const HANDLED: Decision = { kind: "handled" };
 
 export function describe(error: unknown) {
@@ -124,7 +131,7 @@ function activeFlows(instagramId: string, connectionId?: string) {
   });
 }
 
-function openRun(tx: Tx, accountId: string, contactId: string, now: Date) {
+export function openRun(tx: Tx, accountId: string, contactId: string, now: Date) {
   return tx.flowRun.findFirst({
     where: {
       instagramAccountId: accountId,
@@ -137,12 +144,12 @@ function openRun(tx: Tx, accountId: string, contactId: string, now: Date) {
   });
 }
 
-async function start(
+export async function start(
   tx: Tx,
   flow: Flow,
   contactId: string,
   inputId: string,
-  contactName?: string | null
+  { opening = null, contactName = null }: { opening?: string | null; contactName?: string | null } = {}
 ): Promise<Decision> {
   const steps = parseSteps(flow.steps);
   if (!steps) {
@@ -159,7 +166,8 @@ async function start(
       flowId: flow.id,
       instagramAccountId: flow.instagramAccountId,
       contactId,
-      contactName: contactName ?? null,
+      contactName,
+      opening: opening?.trim().slice(0, 500) || null,
       steps: steps as unknown as Prisma.InputJsonValue,
       stepId: steps[0].id,
       startedBy: inputId,
@@ -167,6 +175,11 @@ async function start(
     },
   });
   return { kind: "run", runId: run.id };
+}
+
+export async function hadRecently(tx: Tx, flowId: string, contactId: string, within: number) {
+  const createdAt = { gt: new Date(Date.now() - within) };
+  return (await tx.flowRun.count({ where: { flowId, contactId, createdAt } })) > 0;
 }
 
 async function answer(
@@ -219,13 +232,20 @@ export async function handleFlowMessage(
     text: string;
     /** When Instagram delivered it. A retry can come long after that. */
     receivedAt: Date;
+    /** Written as an answer to a story. */
+    toStory?: boolean;
   }
 ): Promise<boolean> {
   const flows = await activeFlows(input.instagramAccountId, input.accountConnectionId);
   if (flows.length === 0) return false;
   const accountId = flows[0].instagramAccountId;
   const { contactId, inputId, text, receivedAt } = input;
-  const byKeyword = flows.filter((flow) => flow.trigger === "KEYWORD");
+  const forStories = input.toStory ? flows.filter((flow) => flow.trigger === "STORY") : [];
+  // Answering a story, the conversations made for that go first.
+  const byKeyword = [
+    ...forStories.filter((flow) => !flow.matchAll),
+    ...flows.filter((flow) => flow.trigger === "KEYWORD"),
+  ];
 
   const decision = await decide(accountId, contactId, async (tx) => {
     const now = new Date();
@@ -269,13 +289,13 @@ export async function handleFlowMessage(
     const paused = contact.pausedUntil !== null && contact.pausedUntil > now;
     const onScreen = question !== undefined && optionIndex(question, text) >= 0;
     const exact = byKeyword.find((flow) => isExactKeyword(text, flow.keywords));
-    const forCampaign = async () => {
-      const campaigns = await tx.automation.findMany({
+    const byMessage = () =>
+      tx.automation.findMany({
         where: { instagramAccountId: accountId, isActive: true, dmTriggerEnabled: true },
-        select: { keywords: true },
+        select: { keywords: true, wholeWordMatch: true, matchAnyWord: true },
       });
-      return campaigns.some((campaign) => isExactKeyword(text, campaign.keywords));
-    };
+    const forCampaign = async () =>
+      (await byMessage()).some((campaign) => isExactKeyword(text, campaign.keywords));
     const resume = () =>
       tx.flowContact.update({
         where: { id: contact.id },
@@ -312,7 +332,7 @@ export async function handleFlowMessage(
       });
       if (again && !contact.optedOutAt && readAnswers(again.answers).length === 0) return HANDLED;
       await resume();
-      return start(tx, exact, contactId, inputId);
+      return start(tx, exact, contactId, inputId, { opening: text });
     }
     // 4. A person is answering this conversation, or the message is an old one.
     if (paused || stale) return IGNORE;
@@ -334,15 +354,19 @@ export async function handleFlowMessage(
     const mentioned = byKeyword.find(
       (flow) => matchKeywords(text, flow.keywords, flow.wholeWordMatch).matched
     );
-    if (!mentioned) return IGNORE;
-    const recent = await tx.flowRun.count({
-      where: {
-        flowId: mentioned.id,
-        contactId,
-        createdAt: { gt: new Date(now.getTime() - WINDOW_MS) },
-      },
-    });
-    return recent > 0 ? IGNORE : start(tx, mentioned, contactId, inputId);
+    if (mentioned)
+      return (await hadRecently(tx, mentioned.id, contactId, WINDOW_MS))
+        ? IGNORE
+        : start(tx, mentioned, contactId, inputId, { opening: text });
+    // 8. Any answer to a story. Not a lone emoji, nor what a campaign answers.
+    const story = forStories.find((flow) => flow.matchAll);
+    if (!story || normalize(text) === "") return IGNORE;
+    const answered = (await byMessage()).some(
+      (campaign) => campaign.matchAnyWord || matchKeywords(text, campaign.keywords, campaign.wholeWordMatch).matched
+    );
+    return answered || (await hadRecently(tx, story.id, contactId, UNASKED_MS))
+      ? IGNORE
+      : start(tx, story, contactId, inputId, { opening: text });
   });
 
   if (decision.kind === "run") await advanceOrFail(decision.runId, input.lastAttempt);
@@ -497,7 +521,7 @@ async function advance(runId: string) {
       return;
     }
 
-    if (step.text) {
+    if (step.text || audioOf(step)) {
       const contact = await prisma.flowContact.findUnique({
         where: {
           instagramAccountId_contactId: {
@@ -578,7 +602,7 @@ async function claimSend(id: string, runId: string, text: string): Promise<boole
 
 type Recipient = { context: InstagramContext; instagramAccountId: string; userId: string };
 
-function deliver({
+async function deliver({
   run,
   step,
   context,
@@ -590,6 +614,15 @@ function deliver({
   name: string | null;
 }) {
   const text = renderFlowText(step.text, name);
+  const audio = audioOf(step);
+  if (audio) {
+    // Looked for before the send is written down: without it nothing has gone out.
+    const url = await audioUrl(audio.id, run.instagramAccount);
+    return sendOnce(run, context, audioText(text), async (to) => {
+      await noteAutomaticAudio(to.instagramAccountId, to.userId);
+      return sendDirectMessageAudio({ ...to, url });
+    });
+  }
   return sendOnce(run, context, text, (to) =>
     step.type === "message" && step.links.length > 0
       ? sendDirectMessageWithLinkButton({ ...to, text, buttons: step.links })
@@ -707,6 +740,7 @@ export async function sweepFlows() {
     where: { status: "ACTIVE", updatedAt: orphaned },
     data: { status: "FAILED", errorMessage: "The worker stopped before finishing this conversation" },
   });
+  await sweepAudios();
   const flows = await prisma.flow.findMany({
     where: { trigger: "FOLLOW", isActive: true },
     orderBy: { createdAt: "asc" },

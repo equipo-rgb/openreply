@@ -3,6 +3,7 @@ import {
   flowStepsSchema,
   isExactKeyword,
   isOptOut,
+  openingLine,
   parsePayload,
   reachableIds,
   buildPayload,
@@ -11,8 +12,9 @@ import {
   type FlowStep,
   type QuestionStep,
 } from "../lib/flows/definition";
-import { simulate } from "../lib/flows/simulate";
+import { asConversation, simulate } from "../lib/flows/simulate";
 import { createFlowSchema, firstProblem, updateFlowSchema } from "../lib/flows/store";
+import { encodeWav, readWavSeconds, WAV_RATE } from "../lib/flows/wav";
 import { parseEchoEvents } from "../lib/meta/webhook";
 import { textoConversacionesPendientes } from "../lib/vigilancia/conversaciones";
 
@@ -102,6 +104,18 @@ describe("saving a flow", () => {
     expect(createFlowSchema.safeParse({ ...base, keywords: ["🔥"], instagramAccountId: "a" }).success).toBe(false);
     expect(createFlowSchema.safeParse({ ...base, trigger: "FOLLOW", keywords: [], instagramAccountId: "a" }).success).toBe(true);
   });
+  it.each([
+    [{ trigger: "RESOURCE" }, "Elige al menos una campaña"],
+    [{ trigger: "RESOURCE", campaignIds: ["c1"] }, null],
+    [{ trigger: "RESOURCE", matchAll: true }, null],
+    [{ trigger: "STORY" }, "Añade al menos una palabra, o elige que valga cualquier respuesta"],
+    [{ trigger: "STORY", keywords: ["GUIA"] }, null],
+    [{ trigger: "STORY", matchAll: true }, null],
+    [{ trigger: "RESOURCE", matchAll: true, startDelayMinutes: 1440 }, expect.any(String)],
+  ])("knows what %j still needs to begin", (part, problem) => {
+    const result = createFlowSchema.safeParse({ ...base, keywords: [], instagramAccountId: "a", ...part });
+    expect(result.success ? null : firstProblem(result.error)).toEqual(problem);
+  });
   it("switches on its own or saves content, and explains content errors", () => {
     expect(updateFlowSchema.parse({ isActive: true })).toEqual({ isActive: true });
     const bad = updateFlowSchema.safeParse({ ...base, name: "" });
@@ -115,8 +129,8 @@ describe("messages sent from the account", () => {
     entry: [{ id: "ig", time: 1, messaging: [{ sender: { id: "ig" }, recipient: { id: "p1" }, message }] }],
   });
   it("keeps what a person may have sent and drops button templates", () => {
-    expect(parseEchoEvents(echo({ mid: "1", is_echo: true, text: "hola" }))).toEqual([{ instagramAccountId: "ig", contactId: "p1", text: "hola" }]);
-    expect(parseEchoEvents(echo({ mid: "1", is_echo: true, attachments: [{ type: "audio" }] }))).toHaveLength(1);
+    expect(parseEchoEvents(echo({ mid: "1", is_echo: true, text: "hola" }))).toEqual([{ instagramAccountId: "ig", contactId: "p1", text: "hola", mid: "1", audio: false }]);
+    expect(parseEchoEvents(echo({ mid: "1", is_echo: true, attachments: [{ type: "audio" }] }))).toMatchObject([{ text: "", mid: "1", audio: true }]);
     expect(parseEchoEvents(echo({ mid: "1", is_echo: true, attachments: [{ type: "template" }] }))).toHaveLength(0);
     expect(parseEchoEvents(echo({ mid: "1", text: "hola" }))).toHaveLength(0);
   });
@@ -163,5 +177,49 @@ describe("aviso de quien espera a una persona", () => {
     expect(texto).toContain("2 personas esperan");
     expect(texto).toContain("@laura a @cuentaprueba (Empezar): «Mi empresa»");
     expect(texto).toContain("alguien sin nombre visible");
+  });
+});
+
+describe("audios", () => {
+  const id = "a".repeat(32);
+  const spoken: FlowStep = { id: "v", type: "message", text: "", audio: { id, seconds: 12 }, links: [], next: null };
+  const problem = (step: object) => {
+    const result = flowStepsSchema.safeParse([step]);
+    return result.success ? null : result.error.issues[0].message;
+  };
+  it("need a recording, and neither text nor buttons", () => {
+    expect(problem(spoken)).toBeNull();
+    expect(problem({ ...spoken, text: "é".repeat(2000) })).toBeNull();
+    expect(problem({ ...spoken, audio: { id: "", seconds: 0 } })).toBe("Falta grabar un audio");
+    expect(problem({ ...spoken, links: [{ title: "Ver", url: "https://ejemplo.test" }] })).toMatch(/no puede llevar botones/);
+    expect(problem({ ...spoken, audio: undefined })).toBe("Hay un mensaje vacío");
+    expect(problem({ ...spoken, audio: undefined, text: "é".repeat(600) })).toMatch(/demasiado largo/);
+  });
+  it("can be tried out, and the AI reads what they say", () => {
+    const { lines } = simulate([{ ...spoken, text: "Te cuento" }, spoken], []);
+    expect(lines[0]).toMatchObject({ text: "Te cuento", audio: { id, seconds: 12 } });
+    expect(asConversation("Hola", lines)).toEqual([{ from: "person", text: "Hola" }, { from: "account", text: "🎤 Audio: Te cuento" }]);
+    expect(asConversation("Hola", simulate([spoken], []).lines)[1].text).toBe("🎤 Audio");
+  });
+  it("are kept as WAV, mixed into one channel, and nothing else gets in", () => {
+    const wav = encodeWav([new Float32Array(WAV_RATE * 2).fill(1), new Float32Array(WAV_RATE * 2).fill(0)]);
+    expect(readWavSeconds(wav)).toBe(2);
+    expect(new DataView(wav.buffer).getInt16(44, true)).toBe(Math.round(0x7fff / 2));
+    expect(readWavSeconds(wav.slice(0, -2))).toBeNull();
+    expect(readWavSeconds(new TextEncoder().encode("<html>".repeat(50)))).toBeNull();
+    expect(readWavSeconds(new Uint8Array(10))).toBeNull();
+    expect(readWavSeconds(encodeWav([new Float32Array(WAV_RATE * 121)]))).toBeNull();
+  });
+});
+
+describe("how a conversation began", () => {
+  it.each([
+    ["KEYWORD", "empezar porfa", "empezar porfa"],
+    ["KEYWORD", null, "EMPEZAR"],
+    ["STORY", "qué chulo", "(Contesta a una historia) qué chulo"],
+    ["RESOURCE", "Guía", "(Acaba de recibir el recurso «Guía»)"],
+    ["FOLLOW", null, "(Empieza a seguir la cuenta)"],
+  ] as const)("%s %s", (trigger, opening, line) => {
+    expect(openingLine(trigger, opening, ["EMPEZAR"])).toBe(line);
   });
 });

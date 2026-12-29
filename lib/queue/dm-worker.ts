@@ -15,7 +15,9 @@ import {
   type AiTurnJob,
   POSTBACK_JOB_NAME,
   FOLLOWUP_JOB_NAME,
+  FLOW_START_JOB_NAME,
   type DmQueueJob,
+  type FlowStartJob,
   type ProcessCommentJob,
   type ProcessMessageJob,
   type ProcessPostbackJob,
@@ -68,6 +70,7 @@ import { hashRecipientId } from "@/lib/tracking/server";
 import { ZernioApiError } from "@/lib/zernio/client";
 import { handleAiTurn } from "@/lib/flows/ai-turns";
 import { openResend, settleResend } from "@/lib/flows/resend";
+import { handleFlowStart, startAfterResource } from "@/lib/flows/after-resource";
 import { handleFlowMessage, handleFlowTap } from "@/lib/flows/run";
 
 const BACKOFF_DELAYS = [5 * 60 * 1000, 15 * 60 * 1000, 45 * 60 * 1000];
@@ -1326,11 +1329,21 @@ async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
       );
       return;
     }
+    // D-IA: a conversation that starts after this resource speaks instead of
+    // the follow-up. Not on the read fallback, where the person did nothing.
+    const talks =
+      !fallback &&
+      (await startAfterResource({
+        automation,
+        contactId: userId,
+        contactName: commenterName,
+        inputId: job.data.mid ?? String(job.id),
+      }));
     // Optional appreciation follow-up: once the link has been delivered, send a
     // short thank-you. It is scheduled as its own delayed job so it can go out
     // some minutes later (followUpDelayMinutes) rather than immediately. The
     // deterministic job id dedupes repeat button taps to one follow-up per user.
-    if (automation.followUpEnabled && automation.followUpMessage?.trim()) {
+    if (!talks && automation.followUpEnabled && automation.followUpMessage?.trim()) {
       const delayMs =
         Math.max(0, automation.followUpDelayMinutes ?? 0) * 60_000;
       await getDMQueue().add(
@@ -1514,6 +1527,7 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
       lastAttempt: isLastAttempt(job),
       text: messageText,
       receivedAt,
+      toStory: job.data.toStory,
     }));
   if (taken) return;
 
@@ -1699,10 +1713,20 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
           context: "message trigger",
         });
 
+        // D-IA: as after a tap. Someone claiming a lost resource gets just that.
+        const talks =
+          !resendOf &&
+          (await startAfterResource({
+            automation,
+            contactId: senderId,
+            contactName: commenterName,
+            inputId: messageId,
+          }));
+
         // The link has been delivered, so the appreciation follow-up applies
         // here exactly as it does after a button tap. Not scheduled behind the
         // follow prompt — no link went out yet in that branch.
-        if (automation.followUpEnabled && automation.followUpMessage?.trim()) {
+        if (!talks && automation.followUpEnabled && automation.followUpMessage?.trim()) {
           await getDMQueue().add(
             FOLLOWUP_JOB_NAME,
             {
@@ -1783,6 +1807,9 @@ async function dispatchJob(job: Job<DmQueueJob>): Promise<void> {
   }
   if (job.name === AI_TURN_JOB_NAME) {
     return handleAiTurn({ turnId: (job as Job<AiTurnJob>).data.turnId, lastAttempt: isLastAttempt(job) });
+  }
+  if (job.name === FLOW_START_JOB_NAME) {
+    return handleFlowStart((job as Job<FlowStartJob>).data, isLastAttempt(job));
   }
   return processComment(job as Job<ProcessCommentJob>);
 }

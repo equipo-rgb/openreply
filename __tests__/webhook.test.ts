@@ -378,6 +378,13 @@ describe("parseMessageEvents", () => {
     ]);
   });
 
+  it("marks an answer to a story, and not an answer to another message", () => {
+    const reply = (reply_to: object) =>
+      parseMessageEvents(messagingPayload([{ sender: { id: "user_999" }, recipient: { id: "ig_456" }, message: { mid: "m", text: "wow", reply_to } }]))[0].toStory;
+    expect(reply({ story: { id: "1", url: "https://ejemplo.test" } })).toBe(true);
+    expect(reply({ mid: "otro" })).toBeUndefined();
+  });
+
   it("should ignore echoes of the account's own messages", () => {
     const payload = messagingPayload([
       {

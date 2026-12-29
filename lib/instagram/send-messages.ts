@@ -15,6 +15,8 @@ export function setPlainTextSendHook(hook: PlainTextSendHook | null) {
   beforePlainText = hook;
 }
 
+export const AUDIO_NEEDS_META = "Los audios solo salen con la conexión directa con Instagram, no con Zernio";
+
 type Button =
   | { type: "url"; title: string; url: string }
   | { type: "postback"; title: string; payload: string };
@@ -259,6 +261,22 @@ export async function sendDirectMessage({
       message
     );
   return sendZernioMessage({ context, recipientId: userId, text: message });
+}
+
+/** D-IA: a recording, by its public address. Only with the direct connection. */
+export async function sendDirectMessageAudio({
+  context,
+  instagramAccountId,
+  userId,
+  url,
+}: {
+  context: InstagramContext;
+  instagramAccountId: string;
+  userId: string;
+  url: string;
+}) {
+  if (context.provider !== "META") throw new Error(AUDIO_NEEDS_META);
+  return meta.sendDirectMessageAudio(context, instagramAccountId, userId, url);
 }
 
 export async function sendDirectMessageWithLinkButton({

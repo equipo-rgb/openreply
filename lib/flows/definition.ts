@@ -18,6 +18,9 @@ export const MAX_TEXT = 1000;
 /** Longest name Instagram allows, for texts that carry {username}. */
 const LONGEST_NAME = "x".repeat(30);
 export const MAX_BUTTON_TITLE = 20;
+/** Room for what is said in the longest recording. */
+export const MAX_TRANSCRIPT = 2500;
+export const MAX_AUDIO_SECONDS = 120;
 
 const next = z.string().min(1).nullable();
 const title = z.string().trim().min(1, "Falta el texto de un botón").max(MAX_BUTTON_TITLE);
@@ -31,12 +34,21 @@ const at = z.object({ x: z.number(), y: z.number() }).optional();
 /** Put on everyone who gets to the box. */
 const tag = z.string().trim().max(30, "Las etiquetas tienen como mucho 30 letras").optional();
 
+/** A recording sent in place of the text, which then only says what is in it. */
+const audio = z
+  .object({
+    id: z.string().regex(/^[A-Za-z0-9_-]{32}$/, "Falta grabar un audio"),
+    seconds: z.number().int().min(1).max(MAX_AUDIO_SECONDS),
+  })
+  .optional();
+
 const messageStep = z.object({
   id: z.string().regex(/^[A-Za-z0-9_-]{1,40}$/),
   at,
   tag,
   type: z.literal("message"),
-  text: z.string().trim().min(1, "Hay un mensaje vacío").max(MAX_TEXT),
+  audio,
+  text: z.string().trim().max(MAX_TRANSCRIPT),
   links: z.array(z.object({ title, url })).max(MAX_OPTIONS).default([]),
   next,
 });
@@ -46,7 +58,8 @@ const questionStep = z.object({
   at,
   tag,
   type: z.literal("question"),
-  text: z.string().trim().min(1, "Hay una pregunta vacía").max(MAX_TEXT),
+  audio,
+  text: z.string().trim().max(MAX_TRANSCRIPT),
   /** Name the answer is stored under, for the people list. */
   saveAs: z.string().trim().max(40).default(""),
   /** A button either leads to a step or, with `url`, just opens a page. */
@@ -92,6 +105,15 @@ export { aiStep as aiStepSchema };
 export type FlowStep = z.infer<typeof flowStepSchema>;
 export type QuestionStep = Extract<FlowStep, { type: "question" }>;
 export type AiStep = Extract<FlowStep, { type: "ai" }>;
+
+export function audioOf(step: FlowStep) {
+  return step.type === "message" || step.type === "question" ? step.audio : undefined;
+}
+
+/** How a recording is written down where only text fits. */
+export function audioText(transcript: string) {
+  return transcript ? `🎤 Audio: ${transcript}` : "🎤 Audio";
+}
 
 /** Steps that follow without waiting for the person. */
 function automaticNext(step: FlowStep) {
@@ -146,7 +168,10 @@ export const flowStepsSchema = z
       const buttons =
         step.type === "message" ? step.links.length : step.type === "question" ? step.options.length : 0;
       const longest = renderFlowText(step.text, LONGEST_NAME);
-      if (buttons === 0 && new TextEncoder().encode(longest).length > MAX_TEXT)
+      if (step.type !== "handoff" && !step.audio && !step.text)
+        problem(index, step.type === "question" ? "Hay una pregunta vacía" : "Hay un mensaje vacío");
+      if (audioOf(step) && buttons > 0) problem(index, `El paso ${n} es un audio: no puede llevar botones`);
+      if (!audioOf(step) && buttons === 0 && new TextEncoder().encode(longest).length > MAX_TEXT)
         problem(index, `El texto del paso ${n} es demasiado largo para Instagram: los acentos y emojis cuentan más de un carácter`);
       if (buttons > 0 && longest.length > MAX_TEXT_WITH_BUTTONS)
         problem(index, `El paso ${n} tiene botones: su texto no puede pasar de ${MAX_TEXT_WITH_BUTTONS} caracteres`);
@@ -217,6 +242,16 @@ export function optionIndex(step: QuestionStep, text: string): number {
   return written
     ? step.options.findIndex((option) => !option.url && normalize(option.title) === written)
     : -1;
+}
+
+export type FlowTrigger = "KEYWORD" | "FOLLOW" | "RESOURCE" | "STORY";
+
+/** How a conversation began, as its first line. What is not said goes in brackets. */
+export function openingLine(trigger: FlowTrigger, opening: string | null | undefined, keywords: string[]): string {
+  if (trigger === "FOLLOW") return "(Empieza a seguir la cuenta)";
+  if (trigger === "RESOURCE") return opening ? `(Acaba de recibir el recurso «${opening}»)` : "(Acaba de recibir un recurso)";
+  if (trigger === "STORY") return opening ? `(Contesta a una historia) ${opening}` : "(Contesta a una historia)";
+  return opening || keywords[0] || "Hola";
 }
 
 /** Puts the person's name in, or removes the gap cleanly when it is unknown. */

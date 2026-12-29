@@ -17,7 +17,10 @@ if (ids.conversacion)
   Object.assign(PANTALLAS, { conversaciones: "/flows", "conversacion-nueva": "/flows/new", conversacion: `/flows/${ids.conversacion}` });
 if (ids.conIa)
   Object.assign(PANTALLAS, { ia: "/ai", contactos: "/contacts", contacto: "/contacts/a1/persona_ia1", "conversacion-ia": `/flows/${ids.conIa}` });
-const navegador = await chromium.launch();
+if (ids.conAudio)
+  Object.assign(PANTALLAS, { "conversacion-audio": `/flows/${ids.conAudio}`, "conversacion-historia": `/flows/${ids.deHistoria}` });
+// Con un micrófono de mentira que pita, para grabar de verdad en el editor.
+const navegador = await chromium.launch({ args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"] });
 const errores = [];
 await Promise.all(
   Object.entries({ escritorio: { width: 1440, height: 1000 }, movil: { width: 390, height: 844 } }).map(async ([tam, viewport]) => {
@@ -93,6 +96,43 @@ await Promise.all(
     await pagina.waitForTimeout(500);
     await pagina.screenshot({ path: `${carpeta}/${tam}-ia-probar.png` });
     await pagina.close();
+    if (!ids.conAudio) return;
+    // Una conversación nueva de principio a fin: después de un recurso y con un
+    // audio grabado ahí mismo.
+    const nueva = await dentro.newPage();
+    nueva.on("pageerror", (e) => errores.push(`${tam} audio: ${e.message}`));
+    const foto = async (nombre) => { await nueva.waitForTimeout(500); await nueva.screenshot({ path: `${carpeta}/${tam}-${nombre}.png` }); };
+    if (tam === "movil") await nueva.setViewportSize({ width: 390, height: 2600 });
+    await nueva.goto(`${BASE}/flows/new`, { waitUntil: "load" });
+    if (tam === "escritorio") await nueva.getByText("Empieza aquí").click({ timeout: 15_000 });
+    await nueva.getByLabel("Contesta a una historia").click({ timeout: 15_000 });
+    await foto("empieza-historia");
+    await nueva.getByLabel("Comenta un reel y recibe el recurso").click();
+    await nueva.getByLabel("Solo las que elija").click();
+    await nueva.getByRole("list", { name: "Campañas" }).getByLabel("apertura").check({ timeout: 15_000 });
+    await foto("empieza-reel");
+    if (tam === "escritorio") {
+      await nueva.locator(".react-flow__node-step").first().click();
+      await nueva.locator("aside select").last().selectOption("audio");
+    } else await nueva.getByLabel(/^(Si escribe otra cosa|Cuando conteste|Después de este mensaje)$/).first().selectOption("audio");
+    await nueva.getByRole("button", { name: "Grabar", exact: true }).scrollIntoViewIfNeeded();
+    await foto("audio-vacio");
+    await nueva.getByRole("button", { name: "Grabar", exact: true }).click();
+    await nueva.getByRole("button", { name: /Parar/ }).waitFor({ timeout: 15_000 });
+    await nueva.waitForTimeout(2500);
+    await foto("audio-grabando");
+    await nueva.getByRole("button", { name: /Parar/ }).click();
+    const suena = nueva.locator('audio[aria-label^="Tu audio"]');
+    await suena.waitFor({ timeout: 15_000 });
+    await nueva.waitForTimeout(1000);
+    const dura = await suena.evaluate((a) => a.duration);
+    if (!(dura > 1.5 && dura < 6)) errores.push(`${tam}: el audio grabado dura ${dura}`);
+    await foto("audio-grabado");
+    await nueva.getByRole("button", { name: "Crear conversación" }).click();
+    await nueva.waitForURL(/\/flows\/(?!new)/, { timeout: 15_000 }).catch(() => errores.push(`${tam}: no se crea la conversación con audio`));
+    await nueva.waitForTimeout(1500);
+    await foto("audio-creada");
+    await nueva.close();
   })
 );
 await navegador.close();

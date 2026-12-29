@@ -491,6 +491,32 @@ export async function sendDirectMessage(
   return handleResponse(response);
 }
 
+/** D-IA: a recording. Instagram downloads it from `url`, which must be public. */
+export async function sendDirectMessageAudio(
+  auth: MetaAuth,
+  instagramAccountId: string,
+  userId: string,
+  url: string
+): Promise<{ recipient_id: string; message_id: string }> {
+  const accessToken = tokenOf(auth);
+  const response = await fetch(
+    `${instagramGraphBase(auth)}/${instagramAccountId}/messages`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({
+        recipient: { id: userId },
+        message: { attachment: { type: "audio", payload: { url } } },
+      }),
+    }
+  );
+
+  return handleResponse(response);
+}
+
 /**
  * Send a direct message as a button template with up to 3 web_url buttons —
  * the reveal message plus tappable link buttons (cleaner than inline URLs).

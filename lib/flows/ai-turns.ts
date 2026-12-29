@@ -14,7 +14,7 @@ import { prisma } from "@/lib/db/client";
 import { sendDirectMessage } from "@/lib/instagram/provider";
 import { avisarPropuestas } from "@/lib/vigilancia/conversaciones";
 import { queueTurn, readSaid } from "./ai-queue";
-import { findStep, parseSteps, type AiStep } from "./definition";
+import { findStep, openingLine, parseSteps, type AiStep } from "./definition";
 import { knownTags } from "./tags";
 import {
   advanceOrFail,
@@ -57,7 +57,7 @@ export async function readConversation(instagramAccountId: string, contactId: st
     lines.push({
       from: "person",
       at: run.createdAt.getTime(),
-      text: run.flow.trigger === "FOLLOW" ? "(Empieza a seguir la cuenta)" : (run.flow.keywords[0] ?? "Hola"),
+      text: openingLine(run.flow.trigger, run.opening, run.flow.keywords),
     });
     for (const send of run.sends)
       if (send.text) lines.push({ from: "account", at: send.createdAt.getTime(), text: send.text });

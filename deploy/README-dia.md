@@ -39,13 +39,14 @@ noviembre de 2026), fusionado y auditado el 28 de diciembre de 2026.
 ## Conversaciones por pasos
 
 Propio de D-IA (`lib/flows/`, pantallas en `/flows`). Una conversación arranca con
-una palabra escrita por DM, o como bienvenida a quien empieza a seguir la cuenta.
-Nace apagada y se enciende con su interruptor.
+una palabra escrita por DM, después del recurso de una campaña, al contestar a una
+historia, o como bienvenida a quien empieza a seguir la cuenta. Nace apagada y se
+enciende con su interruptor.
 
 En ordenador se edita como un lienzo de cajas y flechas (`components/flow-canvas.tsx`,
 con [React Flow](https://reactflow.dev), licencia MIT); en móvil, como una lista. En
-pantalla solo hay dos cajas, «Mensaje» y «Te toca a ti»: si un mensaje espera
-respuesta o no sale de sus botones (`lib/flows/edit.ts`).
+pantalla solo hay cuatro cajas, «Mensaje», «Audio», «IA» y «Te toca a ti»: si un
+mensaje espera respuesta o no sale de sus botones (`lib/flows/edit.ts`).
 
 - **Quién contesta.** La palabra sola siempre abre la conversación. Si hay una
   pregunta abierta, lo que escriba la persona es la respuesta, salvo que sea la
@@ -59,6 +60,20 @@ respuesta o no sale de sus botones (`lib/flows/edit.ts`).
 - **Bienvenida.** Meta no avisa a esta app de los seguidores nuevos (el campo
   `follow` responde `success: false`). Se pregunta por quien ya ha escrito o tocado
   un botón, cinco veces en 24 horas. Quien solo sigue no recibe nada.
+- **Después de un recurso** (`lib/flows/after-resource.ts`). Cuelga de la campaña y no
+  del comentario porque Instagram solo permite un mensaje privado por comentario
+  hasta que la persona contesta o pulsa. Por eso la campaña necesita botón de apertura
+  o palabra por DM. Empieza a los minutos elegidos, sustituye al mensaje de después de
+  la campaña y le llega a cada persona una vez cada 30 días. No empieza si está
+  hablando con alguien, si hay otra conversación abierta o si pidió la baja.
+- **Contestan a una historia.** Con una palabra, o con cualquier respuesta escrita (una
+  vez cada 30 días, nunca a emojis sueltos). Las palabras de las campañas por DM y las
+  preguntas abiertas van antes.
+- **Audios** (`lib/flows/audios.ts`, `components/audio-field.tsx`). Se graban en el
+  editor o se suben, hasta dos minutos. El navegador los convierte a WAV, se guardan en
+  la tabla `FlowAudio` e Instagram se los baja de `/api/audios/<id>.wav`, que es pública
+  y no se puede adivinar. Los que no usa ninguna conversación se borran solos a los dos
+  días. No funcionan con Zernio.
 - **Aviso.** Cuando alguien queda esperando a una persona, sale en Slack con lo que
   ha contestado.
 - **Instalación.** Parar `worker` antes de desplegar `web`: la versión nueva del
@@ -129,6 +144,18 @@ La imagen `ghcr.io/equipo-rgb/openreply:dia-vuelta-atras` es la versión anterio
 esta actualización más un arreglo: entiende los botones que manda la nueva
 (`reveal:<id>:open`). Poner esa imagen en los cuatro servicios y Deploy. No hace
 falta deshacer la migración. La imagen previa sin ese arreglo ignora esos botones.
+
+Desde los audios y los arranques nuevos (migración `20261231090000_audios_and_starts`)
+hay un paso previo obligatorio: las versiones anteriores no conocen las conversaciones
+que empiezan después de un recurso o de una historia, y si encuentran una encendida
+dejan de contestar DMs. Antes de volver a una imagen anterior:
+
+```sql
+UPDATE "Flow" SET "isActive" = false, trigger = 'KEYWORD', keywords = '{}'
+WHERE trigger IN ('RESOURCE', 'STORY');
+```
+
+Las que tengan audios también hay que apagarlas: la versión anterior no sabe mandarlos.
 
 ## El fork
 

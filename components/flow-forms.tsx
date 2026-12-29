@@ -2,8 +2,9 @@
 
 /** The forms of the conversation editor: how it starts and what each box does. */
 import Link from "next/link";
-import { useId } from "react";
+import { useEffect, useId, useState } from "react";
 import AccountSelect, { type AccountOption } from "@/components/account-select";
+import AudioField from "@/components/audio-field";
 import type { FlowDraft } from "@/components/flow-editor";
 import KeywordInput from "@/components/keyword-input";
 import {
@@ -13,6 +14,8 @@ import {
   MAX_STEPS,
   MAX_TEXT,
   MAX_TEXT_WITH_BUTTONS,
+  MAX_TRANSCRIPT,
+  audioOf,
   findStep,
   type AiStep,
   type FlowStep,
@@ -53,23 +56,141 @@ export function StartForm({
         <legend className="ui-label mb-2">Cuando alguien…</legend>
         {([
           ["KEYWORD", "Me escribe una palabra"],
+          ["RESOURCE", "Comenta un reel y recibe el recurso"],
+          ["STORY", "Contesta a una historia"],
           ["FOLLOW", "Empieza a seguirme"],
         ] as const).map(([value, title]) => (
           <label key={value} className={`flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border px-4 py-2 text-sm font-medium ${draft.trigger === value ? "border-accent bg-accent/5" : "border-border"}`}>
-            <input type="radio" name="trigger" className="accent-[var(--ui-accent)]" checked={draft.trigger === value} onChange={() => onChange({ trigger: value })} />
+            <input type="radio" name="trigger" className="accent-[var(--ui-accent)]" checked={draft.trigger === value} onChange={() => onChange({ trigger: value, matchAll: value === "RESOURCE" })} />
             {title}
           </label>
         ))}
       </fieldset>
-      {draft.trigger === "KEYWORD" ? (
+      {draft.trigger === "RESOURCE" && <ResourceStart draft={draft} onChange={onChange} />}
+      {draft.trigger === "STORY" && (
+        <>
+          <Either
+            legend="Con qué respuesta"
+            options={["Solo si pone una palabra", "Cualquier respuesta escrita"]}
+            second={draft.matchAll}
+            onChange={(matchAll) => onChange({ matchAll })}
+          />
+          {draft.matchAll && <p className="text-xs text-muted">Una vez cada 30 días por persona. Si solo manda emojis o una reacción, no se le escribe.</p>}
+        </>
+      )}
+      {(draft.trigger === "KEYWORD" || (draft.trigger === "STORY" && !draft.matchAll)) && (
         <div className="space-y-2">
           <span className="ui-label">Qué palabra</span>
           <KeywordInput keywords={draft.keywords} onChange={(keywords) => onChange({ keywords })} />
         </div>
-      ) : (
+      )}
+      {draft.trigger === "FOLLOW" && (
         <p className="text-xs text-muted">Instagram solo deja escribir a quien te haya escrito o pulsado un botón en las últimas 24 horas. A los demás seguidores nuevos no les llega.</p>
       )}
     </div>
+  );
+}
+
+type StartProps = { draft: FlowDraft; onChange: (part: Partial<FlowDraft>) => void };
+
+function Either({ legend, options, second, onChange }: { legend: string; options: [string, string]; second: boolean; onChange: (second: boolean) => void }) {
+  const name = useId();
+  return (
+    <fieldset className="space-y-1">
+      <legend className="ui-label">{legend}</legend>
+      {options.map((title, index) => (
+        <label key={title} className="flex min-h-11 cursor-pointer items-center gap-3 text-sm">
+          <input type="radio" name={name} className="accent-[var(--ui-accent)]" checked={second === (index === 1)} onChange={() => onChange(index === 1)} />
+          {title}
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+const WAITS = [
+  [0, "Al momento"],
+  [2, "2 minutos"],
+  [5, "5 minutos"],
+  [15, "15 minutos"],
+  [60, "1 hora"],
+  [180, "3 horas"],
+  [720, "12 horas"],
+] as const;
+
+function ResourceStart({ draft, onChange }: StartProps) {
+  return (
+    <>
+      <p className="text-xs text-muted">Usa tus campañas tal como están: comenta la palabra, pulsa el botón, recibe el recurso y entonces empieza esta conversación. Antes no se puede: hasta que la persona pulsa, Instagram solo deja mandarle un mensaje por comentario.</p>
+      <Either
+        legend="Después de qué campañas"
+        options={["Solo las que elija", "Todas, también las nuevas"]}
+        second={draft.matchAll}
+        onChange={(matchAll) => onChange({ matchAll })}
+      />
+      {!draft.matchAll && draft.instagramAccountId && <CampaignPicker key={draft.instagramAccountId} draft={draft} onChange={onChange} />}
+      <label className="flex flex-col gap-2">
+        <span className="ui-label">Cuánto espera después del recurso</span>
+        <select className="ui-field" value={draft.startDelayMinutes} onChange={(event) => onChange({ startDelayMinutes: Number(event.target.value) })}>
+          {WAITS.map(([minutes, title]) => <option key={minutes} value={minutes}>{title}</option>)}
+        </select>
+      </label>
+      <p className="text-xs text-muted">Si la campaña tiene un mensaje de después, sale esta conversación en su lugar. A cada persona le llega una vez cada 30 días como mucho.</p>
+    </>
+  );
+}
+
+interface Campaign {
+  id: string;
+  name: string;
+  keywords: string[];
+  isActive: boolean;
+  canTalk: boolean;
+}
+
+function CampaignPicker({ draft, onChange }: StartProps) {
+  const [campaigns, setCampaigns] = useState<Campaign[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const account = draft.instagramAccountId;
+  useEffect(() => {
+    fetch(`/api/flows/campaigns?account=${encodeURIComponent(account)}`)
+      .then((response) => response.json())
+      .then((payload) => (payload.success ? setCampaigns(payload.data) : setFailed(true)))
+      .catch(() => setFailed(true));
+  }, [account]);
+  if (failed) return <p role="alert" className="text-sm text-error">No se han podido cargar tus campañas. Recarga la página.</p>;
+  if (!campaigns) return <p className="text-sm text-muted">Cargando tus campañas…</p>;
+  const chosen = new Set(draft.campaignIds);
+  const shown = campaigns.filter((campaign) => campaign.isActive || chosen.has(campaign.id));
+  if (shown.length === 0) return <p className="text-sm text-muted">No tienes ninguna campaña activa en esta cuenta.</p>;
+  return (
+    <ul className="max-h-64 divide-y divide-border overflow-y-auto rounded-lg border border-border" aria-label="Campañas">
+      {shown.map((campaign) => (
+        <li key={campaign.id}>
+          <label className="flex min-h-11 cursor-pointer items-start gap-3 px-3 py-2 text-sm">
+            <input
+              type="checkbox"
+              className="mt-1 accent-[var(--ui-accent)]"
+              checked={chosen.has(campaign.id)}
+              disabled={!campaign.canTalk && !chosen.has(campaign.id)}
+              onChange={(event) =>
+                onChange({
+                  campaignIds: event.target.checked
+                    ? [...draft.campaignIds, campaign.id]
+                    : draft.campaignIds.filter((id) => id !== campaign.id),
+                })
+              }
+            />
+            <span className="min-w-0 break-words">
+              {campaign.name}
+              <span className="block text-xs text-muted">
+                {!campaign.canTalk ? "No puede: manda el enlace sin botón de entrada" : campaign.isActive ? campaign.keywords.join(", ") || "Cualquier palabra" : "Apagada"}
+              </span>
+            </span>
+          </label>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -156,26 +277,32 @@ function MessageForm({ step, steps, onChange, onChoose }: StepFormProps<Exclude<
   const limit = buttons.length > 0 ? MAX_TEXT_WITH_BUTTONS : MAX_TEXT;
   const answers = hasAnswers(step);
   const waits = step.type === "question";
+  const audio = audioOf(step);
 
   return (
     <>
+      {audio && step.type !== "handoff" && <AudioField audio={audio} onChange={(recorded) => onChange({ ...step, audio: recorded })} />}
       {step.type === "handoff" && (
         <p className="text-sm text-muted">No se le escribe nada más solo. Te llega un aviso a Slack para que sigas tú desde Instagram.</p>
       )}
       <div className="flex flex-col gap-2">
         <label htmlFor={textId} className="ui-label">
-          {step.type === "handoff" ? "Último mensaje del bot (opcional)" : "Qué le escribes"}
+          {step.type === "handoff" ? "Último mensaje del bot (opcional)" : audio ? "Qué dices en el audio (opcional)" : "Qué le escribes"}
         </label>
-        <textarea id={textId} className="ui-field min-h-24 field-sizing-content" rows={3} maxLength={limit} value={step.text} onChange={(event) => onChange({ ...step, text: event.target.value })} />
-        <p className="flex justify-between gap-3 text-xs text-muted">
-          <span>{"{username}"} se cambia por su usuario</span>
-          <span className="ui-tabular">{step.text.length}/{limit}</span>
-        </p>
+        <textarea id={textId} className="ui-field min-h-24 field-sizing-content" rows={3} maxLength={audio ? MAX_TRANSCRIPT : limit} value={step.text} onChange={(event) => onChange({ ...step, text: event.target.value })} />
+        {audio ? (
+          <p className="text-xs text-muted">La persona no lo ve. Es para que tú sepas qué audio es y para que la IA sepa qué has dicho.</p>
+        ) : (
+          <p className="flex justify-between gap-3 text-xs text-muted">
+            <span>{"{username}"} se cambia por su usuario</span>
+            <span className="ui-tabular">{step.text.length}/{limit}</span>
+          </p>
+        )}
       </div>
 
       {step.type !== "handoff" && (
         <>
-          <div className="space-y-3">
+          {!audio && <div className="space-y-3">
             {buttons.length > 0 && <h3 className="ui-label">Botones</h3>}
             {buttons.map((button, index) => {
               const set = (part: Partial<typeof button>) =>
@@ -203,10 +330,10 @@ function MessageForm({ step, steps, onChange, onChoose }: StepFormProps<Exclude<
             {buttons.length < MAX_OPTIONS && (
               <button type="button" className="ui-button w-full" onClick={() => onChange(writeButtons(step, [...buttons, { title: "", next: null }]))}>Añadir botón</button>
             )}
-          </div>
+          </div>}
 
           <NextSelect
-            label={answers ? "Si escribe otra cosa" : waits ? "Cuando conteste" : "Después de este mensaje"}
+            label={answers ? "Si escribe otra cosa" : waits ? "Cuando conteste" : audio ? "Después de este audio" : "Después de este mensaje"}
             value={step.next ?? "end"}
             current={step.id}
             steps={steps}
@@ -259,7 +386,7 @@ function NextSelect({
         onChange={(event) => {
           const picked = event.target.value;
           onChoose(
-            picked === "message" || picked === "ai" || picked === "handoff" || picked === "link" || picked === "end"
+            picked === "message" || picked === "audio" || picked === "ai" || picked === "handoff" || picked === "link" || picked === "end"
               ? { do: picked }
               : { do: "go", to: picked.slice(3) }
           );
@@ -267,6 +394,7 @@ function NextSelect({
       >
         <option value="end">{endLabel}</option>
         {steps.length < MAX_STEPS && <option value="message">Mandar un mensaje nuevo</option>}
+        {steps.length < MAX_STEPS && <option value="audio">Mandar un audio mío</option>}
         {steps.length < MAX_STEPS && findStep(steps, current)?.type !== "ai" && <option value="ai">Que conteste la IA</option>}
         {canLink && <option value="link">Abrir un enlace</option>}
         {(handoff || steps.length < MAX_STEPS) && <option value="handoff">Te toca a ti (aviso a Slack)</option>}

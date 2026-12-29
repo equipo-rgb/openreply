@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@/app/generated/prisma/client";
 import { whatIsMissing } from "@/lib/ai/settings";
 import { prisma } from "@/lib/db/client";
+import { audioIds, audioProblem } from "@/lib/flows/audios";
 import { parseSteps } from "@/lib/flows/definition";
 import { readAnswers } from "@/lib/flows/run";
 import { findClashes, firstProblem, updateFlowSchema } from "@/lib/flows/store";
@@ -47,13 +48,16 @@ export async function PATCH(request: NextRequest, { params }: Params) {
   const { steps, ...rest } = "steps" in parsed.data ? parsed.data : { ...parsed.data, steps: null };
   const current = await prisma.flow.findFirst({
     where: { id, workspaceId: context.workspaceId },
-    include: { instagramAccount: { select: { aiSettings: true } } },
+    include: { instagramAccount: { select: { workspaceId: true, provider: true, aiSettings: true } } },
   });
   if (!current) return missing();
-  const usesAi = (steps ?? parseSteps(current.steps))?.some((step) => step.type === "ai");
+  const content = steps ?? parseSteps(current.steps) ?? [];
+  const usesAi = content.some((step) => step.type === "ai");
   const active = "isActive" in parsed.data ? parsed.data.isActive : current.isActive;
   const pending = active && usesAi ? whatIsMissing(current.instagramAccount.aiSettings) : null;
   if (pending) return fail(pending, 409);
+  const silent = active || steps ? await audioProblem(audioIds(content), current.instagramAccount) : null;
+  if (silent) return fail(silent, 409);
   const updated = await prisma.flow.updateMany({
     where: { id, workspaceId: context.workspaceId },
     data: { ...rest, ...(steps ? { steps: steps as unknown as Prisma.InputJsonValue } : {}) },
