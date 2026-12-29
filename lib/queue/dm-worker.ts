@@ -1486,6 +1486,7 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
     inputId: messageId,
     lastAttempt: isLastAttempt(job),
     text: messageText,
+    receivedAt: new Date(job.timestamp),
   });
   if (taken) return;
 

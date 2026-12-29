@@ -51,8 +51,12 @@ const HOUR = 60 * MINUTE;
 export const WINDOW_MS = 24 * HOUR;
 /** The same person repeating the word, or tapping twice, within this is one go. */
 const REPEAT_MS = 60_000;
+/** A run still marked as sending after this lost its worker: retries are long over. */
+const ORPHAN_MS = HOUR;
 /** When to look again whether someone who wrote has started following. */
 export const FOLLOW_CHECKS_MS = [10 * MINUTE, HOUR, 3 * HOUR, 8 * HOUR, 20 * HOUR];
+
+const LOST_SEND = "The worker stopped while sending; not sent again to avoid a duplicate";
 
 const answerSchema = z.object({
   stepId: z.string(),
@@ -204,11 +208,17 @@ export interface FlowInput {
 }
 
 /** Returns true when a flow took the message, so campaigns leave it alone. */
-export async function handleFlowMessage(input: FlowInput & { text: string }): Promise<boolean> {
+export async function handleFlowMessage(
+  input: FlowInput & {
+    text: string;
+    /** When Instagram delivered it. A retry can come long after that. */
+    receivedAt: Date;
+  }
+): Promise<boolean> {
   const flows = await activeFlows(input.instagramAccountId, input.accountConnectionId);
   if (flows.length === 0) return false;
   const accountId = flows[0].instagramAccountId;
-  const { contactId, inputId, text } = input;
+  const { contactId, inputId, text, receivedAt } = input;
   const byKeyword = flows.filter((flow) => flow.trigger === "KEYWORD");
 
   const decision = await decide(accountId, contactId, async (tx) => {
@@ -223,6 +233,12 @@ export async function handleFlowMessage(input: FlowInput & { text: string }): Pr
       select: { id: true },
     });
     if (known) return { kind: "run", runId: known.id };
+    const latest = await tx.flowRun.findFirst({
+      where: { instagramAccountId: accountId, contactId },
+      orderBy: { createdAt: "desc" },
+    });
+    if (latest && readAnswers(latest.answers).some((given) => given.inputId === inputId))
+      return HANDLED;
 
     const contact = await tx.flowContact.upsert({
       where: { instagramAccountId_contactId: { instagramAccountId: accountId, contactId } },
@@ -230,50 +246,76 @@ export async function handleFlowMessage(input: FlowInput & { text: string }): Pr
       update: { lastInboundAt: now },
     });
     const open = await openRun(tx, accountId, contactId, now);
-    if (open?.status === "ACTIVE") return { kind: "busy" };
-    const steps = open ? parseSteps(open.steps) : null;
-    const step = steps ? findStep(steps, open?.stepId) : undefined;
-    const question = step?.type === "question" ? step : undefined;
+    const waiting = open?.status === "WAITING" ? open : null;
+    const steps = waiting ? parseSteps(waiting.steps) : null;
+    const step = steps ? findStep(steps, waiting?.stepId) : undefined;
+    // Written before the question went out, so it cannot be its answer. Happens
+    // when a message is retried, or when several arrive in a row.
+    const asked =
+      waiting && step?.type === "question"
+        ? await tx.flowSend.findUnique({
+            where: { id: `${waiting.id}:${waiting.position}` },
+            select: { createdAt: true },
+          })
+        : null;
+    const stale = asked !== null && receivedAt < asked.createdAt;
+    const question = step?.type === "question" && !stale ? step : undefined;
+    const paused = contact.pausedUntil !== null && contact.pausedUntil > now;
+    const onScreen = question !== undefined && optionIndex(question, text) >= 0;
+    const exact = byKeyword.find((flow) => isExactKeyword(text, flow.keywords));
+    const forCampaign = async () => {
+      const campaigns = await tx.automation.findMany({
+        where: { instagramAccountId: accountId, isActive: true, dmTriggerEnabled: true },
+        select: { keywords: true },
+      });
+      return campaigns.some((campaign) => isExactKeyword(text, campaign.keywords));
+    };
     const resume = () =>
       tx.flowContact.update({
         where: { id: contact.id },
         data: { pausedUntil: null, optedOutAt: null },
       });
 
-    // 1. The text of a button on screen, typed instead of tapped.
-    if (open && question && optionIndex(question, text) >= 0) {
-      await resume();
-      return answer(tx, open, question, resolveText(question, text), inputId, now);
+    // 1. "Baja" counts at any moment, also while a step is being sent.
+    if (!onScreen && !exact && isOptOut(text) && !(await forCampaign())) {
+      await tx.flowContact.update({
+        where: { id: contact.id },
+        data: { optedOutAt: now, followCheckAt: null },
+      });
+      if (waiting)
+        await tx.flowRun.update({ where: { id: waiting.id }, data: { status: "DONE" } });
+      return open ? HANDLED : IGNORE;
     }
-    // 2. The word on its own always works, even after a person stepped in:
+    if (open?.status === "ACTIVE") return { kind: "busy" };
+    // 2. The text of a button on screen, typed instead of tapped.
+    if (waiting && question && onScreen && !paused) {
+      await resume();
+      return answer(tx, waiting, question, resolveText(question, text), inputId, now);
+    }
+    // 3. The word on its own always works, even after a person stepped in:
     //    nobody writes it alone by accident.
-    const exact = byKeyword.find((flow) => isExactKeyword(text, flow.keywords));
     if (exact) {
-      const repeated =
-        open?.flowId === exact.id &&
-        readAnswers(open.answers).length === 0 &&
-        now.getTime() - open.createdAt.getTime() < REPEAT_MS;
-      if (repeated) return HANDLED;
+      const again = await tx.flowRun.findFirst({
+        where: {
+          flowId: exact.id,
+          contactId,
+          status: { not: "FAILED" },
+          createdAt: { gt: new Date(now.getTime() - REPEAT_MS) },
+        },
+        orderBy: { createdAt: "desc" },
+      });
+      if (again && !contact.optedOutAt && readAnswers(again.answers).length === 0) return HANDLED;
       await resume();
       return start(tx, exact, contactId, inputId);
     }
-    // 3. A person is answering this conversation.
-    if (contact.pausedUntil && contact.pausedUntil > now) return IGNORE;
-    // 4. The answer to a question.
-    if (open && question) {
-      if (isOptOut(text)) {
-        await tx.flowRun.update({ where: { id: open.id }, data: { status: "DONE" } });
-        await tx.flowContact.update({ where: { id: contact.id }, data: { optedOutAt: now } });
-        return HANDLED;
-      }
-      const campaigns = await tx.automation.findMany({
-        where: { instagramAccountId: accountId, isActive: true, dmTriggerEnabled: true },
-        select: { keywords: true },
-      });
-      if (campaigns.some((campaign) => isExactKeyword(text, campaign.keywords))) return IGNORE;
-      return answer(tx, open, question, resolveText(question, text), inputId, now);
+    // 4. A person is answering this conversation, or the message is an old one.
+    if (paused || stale) return IGNORE;
+    // 5. The answer to a question.
+    if (waiting && question) {
+      if (await forCampaign()) return IGNORE;
+      return answer(tx, waiting, question, resolveText(question, text), inputId, now);
     }
-    // 5. The word inside a longer message, unless they were just through it.
+    // 6. The word inside a longer message, unless they were just through it.
     if (contact.optedOutAt) return IGNORE;
     const mentioned = byKeyword.find(
       (flow) => matchKeywords(text, flow.keywords, flow.wholeWordMatch).matched
@@ -379,7 +421,7 @@ async function advance(runId: string) {
   for (let sent = 0; sent <= MAX_STEPS; sent += 1) {
     const run = await prisma.flowRun.findUnique({
       where: { id: runId },
-      include: { instagramAccount: true },
+      include: { instagramAccount: true, flow: { select: { isActive: true } } },
     });
     if (!run || run.status !== "ACTIVE") return;
     const move = async (data: Prisma.FlowRunUpdateManyMutationInput) =>
@@ -408,8 +450,15 @@ async function advance(runId: string) {
             contactId: run.contactId,
           },
         },
-        select: { lastInboundAt: true },
+        select: { lastInboundAt: true, pausedUntil: true, optedOutAt: true },
       });
+      // Looked at before every send: between two steps, or before a retry,
+      // someone may have answered by hand, asked to stop or switched this off.
+      const paused = contact?.pausedUntil && contact.pausedUntil.getTime() > Date.now();
+      if (!run.flow.isActive || paused || contact?.optedOutAt) {
+        await move({ status: "DONE" });
+        return;
+      }
       if (!contact?.lastInboundAt || Date.now() - contact.lastInboundAt.getTime() >= WINDOW_MS) {
         await move({ status: "EXPIRED" });
         return;
@@ -446,6 +495,28 @@ async function advance(runId: string) {
   }
 }
 
+/** Writes a send down before it leaves. False when it must not go again. */
+async function claimSend(id: string, runId: string): Promise<boolean> {
+  try {
+    await prisma.flowSend.create({ data: { id, runId } });
+    return true;
+  } catch (error) {
+    if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2002")
+      throw error;
+  }
+  // Only a send Instagram refused outright may go again.
+  const retry = await prisma.flowSend.updateMany({
+    where: { id, status: "FAILED" },
+    data: { status: "PENDING", errorMessage: null },
+  });
+  if (retry.count > 0) return true;
+  await prisma.flowSend.updateMany({
+    where: { id, status: "PENDING" },
+    data: { status: "UNCONFIRMED", errorMessage: LOST_SEND },
+  });
+  return false;
+}
+
 async function deliver({
   run,
   step,
@@ -458,29 +529,20 @@ async function deliver({
   name: string | null;
 }) {
   const id = `${run.id}:${run.position}`;
+  const { workspaceId } = run.instagramAccount;
+  // Before writing the send down: if this fails, nothing says it went out.
+  const usage = await reserveWorkspaceDMSend(workspaceId);
+  const release = () => releaseWorkspaceDMReservation(workspaceId, usage.periodStart);
   try {
-    await prisma.flowSend.create({ data: { id, runId: run.id } });
-  } catch (error) {
-    if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2002")
-      throw error;
-    // Only a send Instagram refused outright may go again.
-    const retry = await prisma.flowSend.updateMany({
-      where: { id, status: "FAILED" },
-      data: { status: "PENDING", errorMessage: null },
-    });
-    if (retry.count === 0) {
-      await prisma.flowSend.updateMany({
-        where: { id, status: "PENDING" },
-        data: {
-          status: "UNCONFIRMED",
-          errorMessage: "The worker stopped while sending; not sent again to avoid a duplicate",
-        },
-      });
+    if (!(await claimSend(id, run.id))) {
+      await release();
       return;
     }
+  } catch (error) {
+    await release();
+    throw error;
   }
 
-  const usage = await reserveWorkspaceDMSend(run.instagramAccount.workspaceId);
   const to = {
     context,
     instagramAccountId: run.instagramAccount.instagramId,
@@ -506,7 +568,7 @@ async function deliver({
   } catch (raw) {
     const error = classifySendError(raw);
     const unconfirmed = isDeliveryUnconfirmed(error);
-    await releaseWorkspaceDMReservation(run.instagramAccount.workspaceId, usage.periodStart);
+    await release();
     await prisma.flowSend.update({
       where: { id },
       data: { status: unconfirmed ? "UNCONFIRMED" : "FAILED", errorMessage: describe(error) },
@@ -561,6 +623,17 @@ export async function sweepFlows() {
     where: { status: "WAITING", updatedAt: { lt: new Date(now.getTime() - WINDOW_MS) } },
     data: { status: "EXPIRED" },
   });
+  // A worker that stopped halfway leaves these behind, and while they look busy
+  // nothing that person writes gets an answer.
+  const orphaned = { lt: new Date(now.getTime() - ORPHAN_MS) };
+  await prisma.flowSend.updateMany({
+    where: { status: "PENDING", updatedAt: orphaned },
+    data: { status: "UNCONFIRMED", errorMessage: LOST_SEND },
+  });
+  await prisma.flowRun.updateMany({
+    where: { status: "ACTIVE", updatedAt: orphaned },
+    data: { status: "FAILED", errorMessage: "The worker stopped before finishing this conversation" },
+  });
   const flows = await prisma.flow.findMany({
     where: { trigger: "FOLLOW", isActive: true },
     orderBy: { createdAt: "asc" },
@@ -583,7 +656,14 @@ export async function sweepFlows() {
       take: 50,
     });
     if (due.length === 0) continue;
-    const context = await createInstagramContext(due[0].instagramAccount);
+    let context: InstagramContext;
+    try {
+      context = await createInstagramContext(due[0].instagramAccount);
+    } catch (error) {
+      // One account's expired access must not leave the others without theirs.
+      console.error(`[Flows] Cannot check followers of account ${accountId}:`, describe(error));
+      continue;
+    }
     for (const contact of due) {
       try {
         if (await welcomeIfFollowing(flow, contact, context, now)) welcomed += 1;
@@ -625,14 +705,27 @@ async function welcomeIfFollowing(
     await later(wait ? new Date((contact.lastInboundAt?.getTime() ?? 0) + wait) : null, checks);
     return false;
   }
-  const claimed = await prisma.flowContact.updateMany({
-    where: { id: contact.id, welcomedAt: null },
-    data: { follows: true, welcomedAt: now, followCheckAt: null },
+  // Asking Instagram takes a while: look again under the lock before writing.
+  const decision = await decide(contact.instagramAccountId, contact.contactId, async (tx) => {
+    const fresh = await tx.flowContact.findUnique({ where: { id: contact.id } });
+    const current = await tx.flow.findUnique({ where: { id: flow.id } });
+    if (!fresh || fresh.welcomedAt || fresh.optedOutAt || !current?.isActive) return IGNORE;
+    const busy =
+      (fresh.pausedUntil !== null && fresh.pausedUntil > new Date()) ||
+      (await openRun(tx, fresh.instagramAccountId, fresh.contactId, now));
+    if (busy) {
+      await tx.flowContact.update({
+        where: { id: fresh.id },
+        data: { followCheckAt: new Date(now.getTime() + HOUR) },
+      });
+      return IGNORE;
+    }
+    await tx.flowContact.update({
+      where: { id: fresh.id },
+      data: { follows: true, welcomedAt: now, followCheckAt: null },
+    });
+    return start(tx, current, fresh.contactId, `follow:${fresh.contactId}`);
   });
-  if (claimed.count === 0) return false;
-  const decision = await decide(contact.instagramAccountId, contact.contactId, (tx) =>
-    start(tx, flow, contact.contactId, `follow:${contact.contactId}`)
-  );
   if (decision.kind !== "run") return false;
   await advanceOrFail(decision.runId, true);
   return true;

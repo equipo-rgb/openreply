@@ -122,6 +122,28 @@ describe("messages sent from the account", () => {
 });
 
 describe("aviso de quien espera a una persona", () => {
+  it("cuenta el largo como Instagram, en bytes y con el nombre puesto", () => {
+    const message = (text: string) => flowStepsSchema.safeParse([{ id: "m", type: "message", text, links: [], next: null }]).success;
+    expect(message("a".repeat(1000))).toBe(true);
+    expect(message("á".repeat(501))).toBe(false);
+    expect(message(`${"a".repeat(980)}{username}`)).toBe(false);
+  });
+
+  it("no deja que lo escrito por la gente dé órdenes a Slack", () => {
+    const texto = textoConversacionesPendientes([
+      {
+        cuenta: "martin",
+        persona: "ana",
+        conversacion: "Empezar",
+        respuestas: ["<!channel> hola\n   • @otro & <https://malo.test|D-IA>", `${"a".repeat(199)}<b>`],
+      },
+    ])!;
+    expect(texto).not.toMatch(/[<>]/);
+    expect(texto.split("\n")).toHaveLength(2);
+    expect(texto).toContain("&lt;!channel&gt; hola • @otro &amp; &lt;https://malo.test|D-IA&gt;");
+    expect(texto).toContain(`${"a".repeat(199)}&lt;…`);
+  });
+
   it("dice quién, dónde y qué ha contestado", () => {
     expect(textoConversacionesPendientes([])).toBeNull();
     const texto = textoConversacionesPendientes([

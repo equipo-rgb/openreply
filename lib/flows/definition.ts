@@ -11,7 +11,10 @@ export const MAX_STEPS = 20;
 export const MAX_OPTIONS = 3;
 /** Instagram cuts a message with buttons at 640 characters. */
 export const MAX_TEXT_WITH_BUTTONS = 640;
+/** Instagram counts bytes here, and an accent or an emoji takes several. */
 export const MAX_TEXT = 1000;
+/** Longest name Instagram allows, for texts that carry {username}. */
+const LONGEST_NAME = "x".repeat(30);
 export const MAX_BUTTON_TITLE = 20;
 
 const next = z.string().min(1).nullable();
@@ -96,7 +99,10 @@ export const flowStepsSchema = z
         problem(index, `El paso ${n} lleva a un paso que ya no existe`);
       const buttons =
         step.type === "message" ? step.links.length : step.type === "question" ? step.options.length : 0;
-      if (buttons > 0 && step.text.length > MAX_TEXT_WITH_BUTTONS)
+      const longest = renderFlowText(step.text, LONGEST_NAME);
+      if (buttons === 0 && new TextEncoder().encode(longest).length > MAX_TEXT)
+        problem(index, `El texto del paso ${n} es demasiado largo para Instagram: los acentos y emojis cuentan más de un carácter`);
+      if (buttons > 0 && longest.length > MAX_TEXT_WITH_BUTTONS)
         problem(index, `El paso ${n} tiene botones: su texto no puede pasar de ${MAX_TEXT_WITH_BUTTONS} caracteres`);
       if (step.type === "question") {
         const titles = step.options.map((option) => normalize(option.title));

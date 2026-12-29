@@ -51,8 +51,8 @@ const STEPS = [
 
 let person = "";
 let count = 0;
-const write = (text: string, extra: { inputId?: string; lastAttempt?: boolean } = {}) =>
-  handleFlowMessage({ instagramAccountId: "ig", accountConnectionId: "a1", contactId: person, inputId: extra.inputId ?? `mid_${++count}`, lastAttempt: extra.lastAttempt ?? false, text });
+const write = (text: string, extra: { inputId?: string; lastAttempt?: boolean; receivedAt?: Date } = {}) =>
+  handleFlowMessage({ instagramAccountId: "ig", accountConnectionId: "a1", contactId: person, inputId: extra.inputId ?? `mid_${++count}`, lastAttempt: extra.lastAttempt ?? false, text, receivedAt: extra.receivedAt ?? new Date() });
 const tap = (payload: string, inputId = `tap_${++count}`, contactId = person) =>
   handleFlowTap({ instagramAccountId: "ig", accountConnectionId: "a1", contactId, inputId, lastAttempt: false, payload });
 const runs = () => state.db.flowRun.findMany({ where: { contactId: person }, orderBy: { createdAt: "asc" } });
@@ -203,6 +203,85 @@ describe.skipIf(!DATABASE_URL)("conversation flows on a real Postgres", () => {
     expect(total()).toBe(1);
   });
 
+  it("lets the person answering by hand finish, even if the reply matches a button", async () => {
+    await write("empezar");
+    await humanSays("¿Prefieres aprender o es para tu empresa?");
+    expect(await write("aprender")).toBe(false);
+    expect(total()).toBe(1);
+  });
+
+  it.each([
+    ["someone answers by hand", () => humanSays("Ya te contesto yo"), 0],
+    ["the person asks to stop", () => write("baja"), 0],
+    ["the flow is switched off", () => state.db.flow.update({ where: { id: "f1" }, data: { isActive: false } }), 0],
+    ["nothing happens", async () => {}, 1],
+  ])("before a retry looks again: %s", async (_, meanwhile, sentLater) => {
+    // Another flow stays on, so the retry still reaches the engine.
+    await state.db.flow.create({ data: { workspaceId: "w1", instagramAccountId: "a1", name: "Otra", keywords: ["OTRA"], steps: STEPS, isActive: true } });
+    await write("empezar");
+    send.text.mockRejectedValueOnce(new RateLimitError("espera"));
+    await expect(tap(button(0), `${person}toque`)).rejects.toThrow("espera");
+    await meanwhile();
+    await tap(button(0), `${person}toque`);
+    expect(send.text).toHaveBeenCalledTimes(1 + sentLater);
+    expect((await runs())[0].status).not.toBe("ACTIVE");
+  });
+
+  it("remembers a request to stop outside a conversation, and the word undoes it", async () => {
+    expect(await write("Baja")).toBe(false);
+    expect((await contact()).optedOutAt).not.toBeNull();
+    expect(await write("me gustaría empezar")).toBe(false);
+    expect(await write("empezar")).toBe(true);
+    expect((await contact()).optedOutAt).toBeNull();
+    await write("baja");
+    expect(await write("empezar")).toBe(true);
+    expect(total()).toBe(2);
+  });
+
+  it("does not take a message written before the question as its answer", async () => {
+    const receivedAt = new Date(Date.now() - 60_000);
+    await write("empezar");
+    expect(await write("hola, la guía", { receivedAt })).toBe(false);
+    expect((await runs())[0].status).toBe("WAITING");
+    expect(total()).toBe(1);
+  });
+
+  it("frees a conversation whose worker died, and reports the lost message", async () => {
+    await write("empezar");
+    const [run] = await runs();
+    await state.db.flowRun.update({ where: { id: run.id }, data: { status: "ACTIVE" } });
+    await state.db.flowSend.updateMany({ where: { runId: run.id }, data: { status: "PENDING" } });
+    await sweepFlows();
+    expect((await runs())[0].status).toBe("ACTIVE");
+    for (const [table, column] of [["FlowRun", "id"], ["FlowSend", "runId"]])
+      await sql.query(`UPDATE "${table}" SET "updatedAt" = now() at time zone 'utc' - interval '2 hours' WHERE "${column}" = $1`, [run.id]);
+    await sweepFlows();
+    expect((await runs())[0].status).toBe("FAILED");
+    expect(await state.db.flowSend.findFirst({ where: { runId: run.id } })).toMatchObject({ status: "UNCONFIRMED" });
+    expect(await write("hola")).toBe(false);
+  });
+
+  it("sends once to someone who repeats the word of a flow without questions", async () => {
+    await state.db.flow.create({ data: { workspaceId: "w1", instagramAccountId: "a1", name: "Corto", keywords: ["CORTO"], steps: [STEPS[2]], isActive: true } });
+    expect(await write("corto")).toBe(true);
+    expect(await write("corto")).toBe(true);
+    expect(total()).toBe(1);
+  });
+
+  it("does not skip a step when the count of messages fails", async () => {
+    await state.db.workspace.update({ where: { id: "w1" }, data: { dmsSentThisPeriod: 0 } });
+    await sql.query(`ALTER TABLE "Workspace" ADD CONSTRAINT prueba CHECK ("dmsSentThisPeriod" < 1)`);
+    try {
+      await expect(write("empezar", { inputId: `${person}cuenta` })).resolves.toBe(true);
+      await expect(tap(button(0), `${person}cuenta2`)).rejects.toThrow();
+      expect(send.links).not.toHaveBeenCalled();
+    } finally {
+      await sql.query(`ALTER TABLE "Workspace" DROP CONSTRAINT prueba`);
+    }
+    await tap(button(0), `${person}cuenta2`);
+    expect(send.links).toHaveBeenCalledOnce();
+  });
+
   it("lets a campaign's own word through in the middle of a question", async () => {
     await state.db.automation.create({ data: { workspaceId: "w1", instagramAccountId: "a1", name: "Guía", keywords: ["GUÍA"], dmMessage: "x", dmTriggerEnabled: true, matchAnyPost: true } });
     await write("empezar");
@@ -248,6 +327,22 @@ describe.skipIf(!DATABASE_URL)("conversation flows on a real Postgres", () => {
       await write("gracias");
       await due();
       expect(await sweepFlows()).toBe(0);
+    });
+
+    it.each([
+      ["asks to stop", () => write("baja"), 0],
+      ["gets an answer by hand", () => humanSays("¡Hola!"), 0],
+      ["starts a conversation", () => write("empezar"), 1],
+    ])("holds the welcome if the person %s while Instagram is asked", async (_, meanwhile, sent) => {
+      await tap("reveal:cm1:open");
+      await due();
+      send.follows.mockImplementationOnce(async () => {
+        await meanwhile();
+        return true;
+      });
+      expect(await sweepFlows()).toBe(0);
+      expect(total()).toBe(sent);
+      expect((await contact()).welcomedAt).toBeNull();
     });
 
     it("never writes to someone who already followed, nor with the 24 hours over", async () => {

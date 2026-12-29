@@ -14,6 +14,15 @@ export interface ConversacionPendiente {
   respuestas: string[];
 }
 
+// Lo que escribe la gente llega aquí tal cual. Slack lee `<!channel>` o
+// `<https://…|texto>` como órdenes, y un salto de línea podría fingir otra
+// persona de la lista. Se recorta antes de escapar para no partir un `&lt;`.
+function paraSlack(texto: string, maximo = 200) {
+  const limpio = texto.replace(/\s+/g, " ").trim();
+  const corto = limpio.length > maximo ? `${limpio.slice(0, maximo)}…` : limpio;
+  return corto.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
 export function textoConversacionesPendientes(lista: ConversacionPendiente[]): string | null {
   if (lista.length === 0) return null;
   const lineas = [
@@ -22,11 +31,11 @@ export function textoConversacionesPendientes(lista: ConversacionPendiente[]): s
       : `💬 ${lista.length} personas esperan que les contestes en Instagram:`,
   ];
   for (const c of lista) {
-    const quien = c.persona ? `@${c.persona}` : "alguien sin nombre visible";
+    const quien = c.persona ? `@${paraSlack(c.persona)}` : "alguien sin nombre visible";
     const dijo = c.respuestas.length
-      ? `: ${c.respuestas.map((r) => `«${r.length > 200 ? `${r.slice(0, 200)}…` : r}»`).join(", ")}`
+      ? `: ${c.respuestas.map((r) => `«${paraSlack(r)}»`).join(", ")}`
       : "";
-    lineas.push(`   • ${quien} a @${c.cuenta} (${c.conversacion})${dijo}`);
+    lineas.push(`   • ${quien} a @${paraSlack(c.cuenta)} (${paraSlack(c.conversacion)})${dijo}`);
   }
   return lineas.join("\n");
 }
