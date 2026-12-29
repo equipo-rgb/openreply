@@ -66,7 +66,8 @@ export async function sweepNudges(now = Date.now()) {
   let sent = 0;
   for (const run of runs) {
     try {
-      const step = findStep(parseSteps(run.steps) ?? [], run.stepId);
+      const steps = parseSteps(run.steps) ?? [];
+      const step = findStep(steps, run.stepId);
       const nudge = step && nudgeOf(step);
       const asked = run.sends.at(0);
       if (!nudge || !asked) continue;
@@ -76,7 +77,7 @@ export async function sweepNudges(now = Date.now()) {
       const who = { instagramAccountId: run.instagramAccountId, contactId: run.contactId };
       const find = { where: { instagramAccountId_contactId: who } };
       // Whoever is filling in a form, or already has their plan, is somewhere else.
-      const lead = await leadReminder(step, who, { text: nudge.text, from: asked.createdAt });
+      const lead = await leadReminder({ steps, step, since: run.createdAt, ...who }, { text: nudge.text, from: asked.createdAt });
       if (!lead || !isDue(await prisma.flowContact.findUnique(find), asked.createdAt, lead.from, nudge.after, now)) continue;
       const { context, name } = await connect(run);
       // Looked at again with nobody else deciding: they may have written meanwhile.

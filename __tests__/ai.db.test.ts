@@ -944,6 +944,31 @@ describe.skipIf(!DATABASE_URL)("the AI in a conversation, on a real Postgres", (
       expect(await sweepNudges(noon)).toBe(0);
     });
 
+    it("still counts when they opened it and then asked something", async () => {
+      const noon = Date.parse(`${new Date().toISOString().slice(0, 10)}T11:00:00Z`);
+      const doubts = { ...STEPS[0], id: "d", nudge: { after: 180, text: "Te ha quedado alguna duda?" } };
+      const offer = { id: "p", type: "question", text: "Te lo preparo?", saveAs: "Plan", options: [{ title: "Hacer mi plan", next: null, url: formAddress("form1") }], next: "d" };
+      await state.db.flowRun.updateMany({ data: { status: "DONE" } });
+      await state.db.flow.update({ where: { id: "f1" }, data: { steps: [offer, doubts, STEPS[1], STEPS[2]] } });
+      const ask = async () => {
+        await write("y esto cuanto tarda?");
+        await due();
+        await backdate(4, noon);
+      };
+      person = `persona_${++count}`;
+      await write("empezar");
+      await ask();
+      expect(await sweepNudges(noon)).toBe(1);
+      expect(sent().at(-1)).toBe("Te ha quedado alguna duda?");
+      person = `persona_${++count}`;
+      await write("empezar");
+      const token = await finish();
+      await ask();
+      await state.db.leadResponse.updateMany({ where: { token }, data: { readAt: new Date(noon - 4 * 3_600_000) } });
+      expect(await sweepNudges(noon)).toBe(1);
+      expect(sent().at(-1)).toBe("Lo has podido mirar?");
+    });
+
     it("is set up from a file, switched off, and its buttons lead to it", async () => {
       await state.db.leadForm.deleteMany({});
       const steps = [{ id: "p", type: "question", text: "Te lo preparo?", saveAs: "Plan", options: [{ title: "Hacer mi plan", next: null, url: "formulario:Mi plan" }], next: null }];
