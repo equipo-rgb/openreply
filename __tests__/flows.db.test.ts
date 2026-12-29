@@ -270,7 +270,7 @@ describe.skipIf(!DATABASE_URL)("conversation flows on a real Postgres", () => {
 
   it("does not skip a step when the count of messages fails", async () => {
     await state.db.workspace.update({ where: { id: "w1" }, data: { dmsSentThisPeriod: 0 } });
-    await sql.query(`ALTER TABLE "Workspace" ADD CONSTRAINT prueba CHECK ("dmsSentThisPeriod" < 1)`);
+    await sql.query(`ALTER TABLE "Workspace" ADD CONSTRAINT prueba CHECK ("dmsSentThisPeriod" < 2)`);
     try {
       await expect(write("empezar", { inputId: `${person}cuenta` })).resolves.toBe(true);
       await expect(tap(button(0), `${person}cuenta2`)).rejects.toThrow();

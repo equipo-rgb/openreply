@@ -358,10 +358,13 @@ export async function handleFlowTap(input: FlowInput & { payload: string }): Pro
   const decision = await decide(accountId, contactId, async (tx) => {
     const now = new Date();
     const run = await tx.flowRun.findFirst({
-      where: { id: tap.runId, instagramAccountId: accountId, contactId, flow: { isActive: true } },
+      where: { id: tap.runId, instagramAccountId: accountId, contactId },
+      include: { flow: { select: { isActive: true } } },
     });
     if (!run) return HANDLED;
+    // Also when switched off meanwhile: `advance` is what closes it then.
     if (run.lastInputId === inputId) return { kind: "run", runId: run.id };
+    if (!run.flow.isActive) return HANDLED;
     if (run.status === "ACTIVE") return { kind: "busy" };
     const answers = readAnswers(run.answers);
     if (answers.some((given) => given.inputId === inputId)) return HANDLED;
