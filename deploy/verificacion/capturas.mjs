@@ -55,6 +55,28 @@ await Promise.all(
       await pagina.screenshot({ path: `${carpeta}/${tam}-${nombre}.png` });
       await pagina.close();
     }
+    if (!ids.conIa) return;
+    // La caja de la IA abierta y una prueba hablando con ella.
+    const pagina = await dentro.newPage();
+    let consultas = 0;
+    pagina.on("request", (r) => (consultas += r.url().endsWith("/api/ai/try") ? 1 : 0));
+    await pagina.goto(`${BASE}/flows/${ids.conIa}`, { waitUntil: "load" });
+    await pagina.waitForTimeout(1500);
+    if (consultas) errores.push(`${tam}: abrir la conversación ya gasta IA`);
+    if (tam === "escritorio") {
+      await pagina.getByText("Averigua si quiere aprender o si tiene una empresa").first().click();
+      await pagina.getByLabel("Qué tiene que conseguir").waitFor();
+      await pagina.waitForTimeout(500);
+      await pagina.screenshot({ path: `${carpeta}/${tam}-ia-caja.png` });
+      await pagina.getByRole("button", { name: "Probar", exact: true }).click();
+    } else await pagina.getByRole("button", { name: "Empezar a hablar con la IA" }).click();
+    const campo = pagina.getByLabel("Escribe como si fueras la otra persona");
+    await campo.fill("tengo una empresa", { timeout: 15_000 });
+    await campo.press("Enter");
+    await pagina.getByText("En un rato te contestamos").last().waitFor({ timeout: 15_000 });
+    await pagina.waitForTimeout(500);
+    await pagina.screenshot({ path: `${carpeta}/${tam}-ia-probar.png` });
+    await pagina.close();
   })
 );
 await navegador.close();

@@ -168,7 +168,7 @@ export default function FlowEditor({
       }
     />
   );
-  const preview = <FlowPreview accountId={draft.instagramAccountId} steps={draft.steps} opening={opening} trial={trial} onTrial={setTrial} />;
+  const preview = <FlowPreview accountId={draft.instagramAccountId} steps={draft.steps} opening={opening} trial={trial} onTrial={setTrial} onDemand={!wide} />;
   const notice = error ? (
     <div role="alert" className="flex items-start gap-3 rounded-xl border border-error/50 bg-[var(--ui-elevated)] p-3 pl-4 text-sm shadow-2xl">
       <p className="flex-1 py-1">{error}</p>

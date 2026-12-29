@@ -20,12 +20,15 @@ export default function FlowPreview({
   opening,
   trial,
   onTrial,
+  onDemand = false,
 }: {
   accountId: string;
   steps: FlowStep[];
   opening: string;
   trial: Trial;
   onTrial: (trial: Trial) => void;
+  /** Always on screen: ask the AI, which costs money, only once told to. */
+  onDemand?: boolean;
 }) {
   const { replies, decisions } = trial;
   const hint = useId();
@@ -37,7 +40,8 @@ export default function FlowPreview({
   const { lines, waiting, thinking } = simulate(steps, replies, decisions);
   const usesAi = steps.some((step) => step.type === "ai");
   // The same question is only asked once, whatever makes this render again.
-  const question = thinking
+  const [started, setStarted] = useState(!onDemand);
+  const question = thinking && started
     ? JSON.stringify({ account: accountId, step: thinking, lines: asConversation(opening, lines).slice(-60), first: decisions.length === 0 })
     : null;
   const [failed, setFailed] = useState<{ question: string; error: string } | null>(null);
@@ -73,7 +77,7 @@ export default function FlowPreview({
     <section aria-label="Prueba de la conversación" className="flex h-full min-h-72 flex-col rounded-xl border border-border">
       <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
         <p id={hint} className="text-xs text-muted">Escribe o pulsa como si fueras la otra persona. No se envía nada.{usesAi && " La IA contesta de verdad, al momento, y gasta un poco."}</p>
-        <button type="button" className="ui-button shrink-0" onClick={() => { setFailed(null); onTrial(NEW_TRIAL); }} disabled={replies.length + decisions.length === 0}>
+        <button type="button" className="ui-button shrink-0" onClick={() => { setFailed(null); setStarted(!onDemand); onTrial(NEW_TRIAL); }} disabled={replies.length + decisions.length === 0}>
           Reiniciar
         </button>
       </div>
@@ -110,7 +114,8 @@ export default function FlowPreview({
             </div>
           )
         )}
-        {thinking && !problem && <p className="self-start rounded-2xl bg-surface-hover px-4 py-2 text-sm text-muted">La IA está pensando…</p>}
+        {thinking && !started && <button type="button" className="ui-button self-start" onClick={() => setStarted(true)}>Empezar a hablar con la IA</button>}
+        {thinking && started && !problem && <p className="self-start rounded-2xl bg-surface-hover px-4 py-2 text-sm text-muted">La IA está pensando…</p>}
         {problem && (
           <div role="alert" className="space-y-3 rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">
             <p>{problem}</p>
@@ -129,7 +134,7 @@ export default function FlowPreview({
           className="ui-field"
           aria-label="Escribe como si fueras la otra persona"
           aria-describedby={hint}
-          placeholder={waiting ? "Escribe algo" : thinking ? "Espera a la IA" : "Ha terminado"}
+          placeholder={waiting ? "Escribe algo" : thinking ? (started ? "Espera a la IA" : "Primero empieza la prueba") : "Ha terminado"}
           value={text}
           disabled={!waiting}
           onChange={(event) => setText(event.target.value)}
