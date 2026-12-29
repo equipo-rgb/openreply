@@ -102,6 +102,8 @@ let person = "";
 let count = 0;
 const write = (text: string, inputId = `mid_${++count}`) =>
   handleFlowMessage({ instagramAccountId: "ig", accountConnectionId: "a1", contactId: person, inputId, lastAttempt: false, text, receivedAt: new Date() });
+const showPhoto = () =>
+  handleFlowMessage({ instagramAccountId: "ig", accountConnectionId: "a1", contactId: person, inputId: `mid_${++count}`, lastAttempt: false, text: "📎 Ha mandado una foto", media: true, receivedAt: new Date() });
 const run = () => state.db.flowRun.findFirstOrThrow({ where: { contactId: person }, orderBy: { createdAt: "desc" }, include: { sends: true } });
 const turns = () => state.db.aiTurn.findMany({ where: { contactId: person }, orderBy: { createdAt: "asc" } });
 const sent = () => send.text.mock.calls.map((call) => call[0].message);
@@ -437,6 +439,34 @@ describe.skipIf(!DATABASE_URL)("the AI in a conversation, on a real Postgres", (
     expect(await write("hola")).toBe(false);
   });
 
+  it("does not hold on to someone who comes back days later for something else", async () => {
+    await write("empezar");
+    await due();
+    await backdate(50);
+    await state.db.flow.create({
+      data: { id: "f9", workspaceId: "w1", instagramAccountId: "a1", name: "Guía", isActive: true, trigger: "KEYWORD", keywords: ["GUIA"], steps: [{ id: "m", type: "message", text: "Toma la guía", links: [], next: null }] },
+    });
+    // Its own word inside a sentence is still about the same conversation.
+    expect(await write("vale quiero empezar ya")).toBe(true);
+    expect(await state.db.flowRun.count({ where: { contactId: person } })).toBe(1);
+    await due();
+    await backdate(50);
+    expect(await write("hola, me pasas la guia?")).toBe(true);
+    expect(sent().at(-1)).toBe("Toma la guía");
+    await state.db.flow.delete({ where: { id: "f9" } });
+  });
+
+  it("tells the AI there is a photo, and nobody else", async () => {
+    expect(await showPhoto()).toBe(false);
+    await write("empezar");
+    await due();
+    expect(await showPhoto()).toBe(true);
+    await due();
+    expect(asked.at(-1)!.messages[0].content).toContain("<persona>📎 Ha mandado una foto</persona>");
+    await state.db.flowContact.updateMany({ where: { contactId: person }, data: { pausedUntil: new Date(Date.now() + 3_600_000) } });
+    expect(await showPhoto()).toBe(false);
+  });
+
   it("asks for what the owner wants to know, and never twice", async () => {
     await state.db.flow.update({ where: { id: "f1" }, data: { steps: [{ ...STEPS[0], ask: ["A qué se dedica", "Qué ha probado"] }, STEPS[1], STEPS[2]] } });
     await write("empezar");
@@ -476,6 +506,7 @@ describe.skipIf(!DATABASE_URL)("the AI in a conversation, on a real Postgres", (
     expect(await answerQuestions("otro", question.ids, question.text, "Sí")).toHaveProperty("problem");
     expect(await answerQuestions("w1", question.ids, "¿Se puede pagar a plazos?", "Sí, en dos veces.")).toEqual({ added: "¿Se puede pagar a plazos? Sí, en dos veces." });
     expect((await state.db.aiSettings.findFirstOrThrow()).faq).toBe("¿Se puede pagar a plazos? Sí, en dos veces.");
+    expect(await answerQuestions("w1", question.ids, "¿Se puede pagar a plazos?", "No.")).toHaveProperty("problem");
     expect(await listQuestions("w1")).toEqual([]);
     // Once discarded, nobody asking the same brings it back.
     await state.db.openQuestion.create({ data: { instagramAccountId: "a1", contactId: person, text: "¿Hay parking?" } });
@@ -622,6 +653,13 @@ describe.skipIf(!DATABASE_URL)("the AI in a conversation, on a real Postgres", (
         await state.db.flowContact.updateMany({ where: { contactId: person }, data });
         expect(await sweepNudges(noon)).toBe(0);
       }
+      // Something came from them after the question, even if it was not words.
+      person = `persona_${++count}`;
+      await write("empezar");
+      await due();
+      await backdate(4, noon);
+      await state.db.flowContact.updateMany({ where: { contactId: person }, data: { lastInboundAt: new Date(noon - 3_600_000) } });
+      expect(await sweepNudges(noon)).toBe(0);
       person = `persona_${++count}`;
       await write("empezar");
       await due();
@@ -855,6 +893,22 @@ describe.skipIf(!DATABASE_URL)("the AI in a conversation, on a real Postgres", (
       // Someone answers by hand from here on: the next one is theirs to hear.
       await say("hola?");
       expect(await notes()).toHaveLength(1);
+    });
+
+    it("also when it comes days later, or right before the reminder", async () => {
+      await write("empezar");
+      await due();
+      await backdate(50);
+      await say(null);
+      expect((await run()).status).toBe("HUMAN");
+      person = `persona_${++count}`;
+      await write("empezar");
+      await due();
+      await backdate(1);
+      const { id } = await run();
+      await state.db.flowSend.create({ data: { id: `${id}:nudge`, runId: id, text: "Sigues por ahi?", status: "SENT" } });
+      await say(null, { receivedAt: Date.now() - 1000 });
+      expect((await run()).status).toBe("HUMAN");
     });
 
     it("stays quiet when nobody was waiting, but keeps it in their record", async () => {

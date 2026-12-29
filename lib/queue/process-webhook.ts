@@ -1,7 +1,7 @@
 import { prisma } from '@/lib/db/client';
 import { getDMQueue, getVoiceQueue, MESSAGE_JOB_NAME, messageJobId, POSTBACK_JOB_NAME } from '@/lib/queue/client';
 import { pauseAfterHumanReplies } from '@/lib/flows/human-reply';
-import { parseAudioEvents, parseCommentEvents, parseEchoEvents, parseMessageEvents, parsePostbackEvents, parseReadEvents } from '@/lib/meta/webhook';
+import { parseAudioEvents, parseCommentEvents, parseEchoEvents, parseMediaEvents, parseMessageEvents, parsePostbackEvents, parseReadEvents } from '@/lib/meta/webhook';
 import { Prisma, type InstagramProvider } from '@/app/generated/prisma/client';
 
 const OPENING_DM_READ_FALLBACK_DELAY_MS = 5 * 60 * 1000;
@@ -131,10 +131,26 @@ export async function processInstagramWebhook({ payload: incoming, provider, wor
       }
     }
 
+    // D-IA: a photo has nothing to match, but whoever sent it is not silent.
+    for (const event of parseMediaEvents(payload as Parameters<typeof parseMediaEvents>[0])) {
+      const account = accountMap.get(event.instagramAccountId);
+      if (!account) continue;
+      await queue.add(
+        MESSAGE_JOB_NAME,
+        { ...event, accountConnectionId: account.id, media: true },
+        { jobId: messageJobId(event.instagramAccountId, event.messageId) }
+      );
+    }
+
     // D-IA: an audio is listened to first, and then goes on as a message.
     for (const { instagramAccountId, ...event } of parseAudioEvents(payload as Parameters<typeof parseAudioEvents>[0])) {
       const account = accountMap.get(instagramAccountId);
       if (!account) continue;
+      // Listening takes a while, and until then they have already answered.
+      await prisma.flowContact.updateMany({
+        where: { instagramAccountId: account.id, contactId: event.senderId },
+        data: { lastInboundAt: new Date() },
+      });
       await getVoiceQueue().add(
         "listen",
         { ...event, instagramAccountId, accountConnectionId: account.id, receivedAt: Date.now() },

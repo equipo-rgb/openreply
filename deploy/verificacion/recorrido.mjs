@@ -454,11 +454,23 @@ async function inteligencia(e) {
   assert.equal((await web("/api/ai/questions", "POST", contestar)).estado, 409);
   assert.match((await web("/api/ai/settings")).data[0].settings.faq, /¿Hace falta programar\? No\.\n¿Se puede pagar a plazos\? Sí, en dos veces\.$/);
   assert.deepEqual((await web("/api/ai/questions")).data, []);
-  await escribir("persona_ia6", "y plazos de cuanto?", "ia_q9");
+  await escribir("persona_ia6", "y hay parking?", "ia_q9");
   await hasta(async () => (await web("/api/ai/questions")).data.length === 1, "otra duda para la captura", 30_000);
   const { results } = (await web(`/api/flows/${flujo.id}`)).data;
   assert.ok(results.started >= 5 && results.answered >= 4 && results.opened === 1 && results.handedOver >= 2, JSON.stringify(results));
   assert.deepEqual(results.choices[0].options.map((o) => o.count), [1, 1]);
+  // Una foto suelta llega a la IA como lo que es, y no a las campañas.
+  await escribir("persona_ia6", undefined, "ia_foto", { attachments: [{ type: "image", payload: { url: "https://ejemplo.test/foto" } }] });
+  await hasta(async () => (await textos()).at(-1) === "La foto no la puedo abrir, me lo cuentas?", "respuesta a la foto", 30_000);
+  // Guardar un ajuste no toca lo demás, y una caja de antes se abre igual en el editor.
+  assert.equal((await web("/api/ai/settings", "PUT", { account: "a1", settings: { maxPerPersonDay: 11 } })).estado, 200);
+  const { settings: guardados } = (await web("/api/ai/settings")).data[0];
+  assert.ok(guardados.maxPerPersonDay === 11 && /en dos veces\.$/.test(guardados.faq));
+  assert.equal((await web("/api/ai/settings", "PUT", { account: "a1", settings: { intro: "Hola" } })).estado, 400);
+  const { steps: deAhora } = (await web(`/api/flows/${flujo.id}`)).data;
+  await q(`update "Flow" set steps=$1::jsonb where id=$2`, [JSON.stringify(deAhora.map((caja) => ({ ...caja, ask: undefined }))), flujo.id]);
+  assert.deepEqual((await web(`/api/flows/${flujo.id}`)).data.steps.find((caja) => caja.type === "ai").ask, []);
+  await q(`update "Flow" set steps=$1::jsonb where id=$2`, [JSON.stringify(deAhora), flujo.id]);
   await q(`update "AiSettings" set "autoSend"=false`);
   ok("guarda lo que no sabe contestar, lo aprende con la respuesta y cuenta los resultados de la conversación");
 

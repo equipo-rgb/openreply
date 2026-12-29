@@ -74,6 +74,8 @@ async function claude(req, url, cuerpo) {
     Object.assign(respuesta, { action: "exit", exit: 2, message: "Genial, te leemos", learned: [{ name: "a que se dedica", value: "clínica dental" }], tags: ["Tiene empresa"], interest: { level: "alto", why: "Tiene un problema concreto en su empresa" } });
   if (/aprender/.test(ultimo)) Object.assign(respuesta, { action: "exit", exit: 1, message: "Vale, te paso esto" });
   if (/precio/.test(ultimo)) respuesta.message = "Son 99 euros";
+  if (/📎/.test(ultimo)) respuesta.message = "La foto no la puedo abrir, me lo cuentas?";
+  if (/parking/.test(ultimo)) Object.assign(respuesta, { message: "Eso te lo miro", unknown: "¿Hay parking?" });
   if (/plazos/.test(ultimo)) Object.assign(respuesta, { message: "Eso te lo miro", unknown: "¿Se puede pagar a plazos?" });
   if (/spam/.test(ultimo)) Object.assign(respuesta, { action: "silence", message: "" });
   return [200, {

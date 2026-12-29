@@ -5,6 +5,8 @@ import { saveSettingsSchema } from "./settings";
 import { oneQuestion } from "./think";
 
 export interface Question {
+  /** The same for as long as it is open, whoever else asks it. */
+  key: string;
   accountId: string;
   accountName: string;
   text: string;
@@ -46,7 +48,7 @@ export async function listQuestions(workspaceId: string): Promise<Question[]> {
   for (const row of rows) {
     const key = `${row.instagramAccountId}:${normalize(row.text)}`;
     const found = grouped.get(key) ?? {
-      accountId: row.instagramAccountId, accountName: row.instagramAccount.username, text: row.text, people: [], ids: [],
+      key, accountId: row.instagramAccountId, accountName: row.instagramAccount.username, text: row.text, people: [], ids: [],
     };
     grouped.set(key, found);
     found.ids.push(row.id);
@@ -55,6 +57,8 @@ export async function listQuestions(workspaceId: string): Promise<Question[]> {
   // What several people ask goes first.
   return [...grouped.values()].sort((a, b) => b.people.length - a.people.length);
 }
+
+const CLOSED = "Esa pregunta ya estaba contestada.";
 
 /** Adds the answer to what the AI knows, and gives back the line it wrote. */
 export async function answerQuestions(
@@ -67,7 +71,7 @@ export async function answerQuestions(
     where: { id: { in: ids }, closedAt: null, instagramAccount: { workspaceId } },
     select: { instagramAccountId: true },
   });
-  if (!row) return { problem: "Esa pregunta ya estaba contestada." };
+  if (!row) return { problem: CLOSED };
   const { instagramAccountId } = row;
   // The AI may repeat what is stated there, so only the answer can state things.
   const asked = oneQuestion(question);
@@ -77,6 +81,8 @@ export async function answerQuestions(
     // Two answers at once would otherwise leave only the last one.
     await tx.$executeRaw`SELECT 1 FROM "AiSettings" WHERE "instagramAccountId" = ${instagramAccountId} FOR UPDATE`;
     const settings = await tx.aiSettings.findUnique({ where: { instagramAccountId }, select: { faq: true } });
+    // Answered from another screen while this one waited.
+    if ((await tx.openQuestion.count({ where: { id: { in: ids }, instagramAccountId, closedAt: null } })) === 0) return { problem: CLOSED };
     if (!settings) return { problem: "Antes tienes que configurar la IA de esa cuenta." };
     const faq = saveSettingsSchema.shape.faq.safeParse([settings.faq.trim(), added].filter(Boolean).join("\n"));
     if (!faq.success) return { problem: "Ya no caben más preguntas. Resume las que tienes en Configurar." };

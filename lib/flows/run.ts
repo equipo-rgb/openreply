@@ -147,12 +147,22 @@ export function openRun(tx: Tx, accountId: string, contactId: string, now: Date)
   });
 }
 
+/** The one reminder a conversation may send (lib/flows/nudge.ts). */
+export const nudgeId = (runId: string) => `${runId}:nudge`;
+
 /** Left waiting in an AI box for more than a day, but not for good. */
 function isAsleep(run: FlowRun & { flow: { isActive: boolean } }, now: Date) {
   if ((run.status !== "WAITING" && run.status !== "EXPIRED") || !run.flow.isActive) return false;
   if (now.getTime() - run.updatedAt.getTime() >= AI_MEMORY_MS) return false;
   return findStep(parseSteps(run.steps) ?? [], run.stepId)?.type === "ai";
 }
+
+const latestRun = (tx: Tx, instagramAccountId: string, contactId: string) =>
+  tx.flowRun.findFirst({
+    where: { instagramAccountId, contactId },
+    orderBy: { createdAt: "desc" },
+    include: { flow: { select: { isActive: true } } },
+  });
 
 export async function start(
   tx: Tx,
@@ -244,6 +254,8 @@ export async function handleFlowMessage(
     receivedAt: Date;
     /** Written as an answer to a story. */
     toStory?: boolean;
+    /** A photo or the like: `text` only says what it was. */
+    media?: boolean;
   }
 ): Promise<boolean> {
   const flows = await activeFlows(input.instagramAccountId, input.accountConnectionId);
@@ -269,11 +281,7 @@ export async function handleFlowMessage(
       select: { id: true },
     });
     if (known) return { kind: "run", runId: known.id };
-    const latest = await tx.flowRun.findFirst({
-      where: { instagramAccountId: accountId, contactId },
-      orderBy: { createdAt: "desc" },
-      include: { flow: { select: { isActive: true } } },
-    });
+    const latest = await latestRun(tx, accountId, contactId);
     if (latest && readAnswers(latest.answers).some((given) => given.inputId === inputId))
       return HANDLED;
 
@@ -282,7 +290,8 @@ export async function handleFlowMessage(
       create: { instagramAccountId: accountId, contactId, lastInboundAt: now },
       update: { lastInboundAt: now },
     });
-    const open = (await openRun(tx, accountId, contactId, now)) ?? (latest && isAsleep(latest, now) ? latest : null);
+    const awake = await openRun(tx, accountId, contactId, now);
+    const open = awake ?? (latest && isAsleep(latest, now) ? latest : null);
     const waiting = open?.status !== "ACTIVE" ? open : null;
     const steps = waiting ? parseSteps(waiting.steps) : null;
     const step = steps ? findStep(steps, waiting?.stepId) : undefined;
@@ -307,12 +316,17 @@ export async function handleFlowMessage(
       });
     const forCampaign = async () =>
       (await byMessage()).some((campaign) => isExactKeyword(text, campaign.keywords));
+    // Days after the talk went quiet, a word of ours in what they write is a new request.
+    const asksForSomethingElse = async () =>
+      [...byKeyword.filter((flow) => flow.id !== waiting?.flowId), ...(await byMessage())].some((one) => matchKeywords(text, one.keywords, one.wholeWordMatch).matched);
     const resume = () =>
       tx.flowContact.update({
         where: { id: contact.id },
         data: { pausedUntil: null, optedOutAt: null },
       });
 
+    // A photo only means something to the AI, which is told that there is one.
+    if (input.media && open?.status !== "ACTIVE" && (paused || step?.type !== "ai")) return IGNORE;
     // 1. "Baja" counts at any moment, also while a step is being sent.
     if (!onScreen && !exact && isOptOut(text) && !(await forCampaign())) {
       await tx.flowContact.update({
@@ -351,7 +365,7 @@ export async function handleFlowMessage(
     // 4. A person is answering this conversation, or the message is an old one.
     if (paused || stale) return IGNORE;
     // 5. Talking to the AI: it answers in a while, to everything said by then.
-    if (waiting && step?.type === "ai") {
+    if (waiting && step?.type === "ai" && (awake || input.media || !(await asksForSomethingElse()))) {
       if (await forCampaign()) return IGNORE;
       const turn = await openTurn(tx, waiting, step.id, { id: inputId, text: text.trim().slice(0, 2000), at: now.toISOString() });
       if (!turn) return HANDLED;
@@ -490,7 +504,8 @@ export async function handleUnheard({
 }): Promise<boolean> {
   const decision = await decide(instagramAccountId, contactId, async (tx) => {
     const now = new Date();
-    const run = await openRun(tx, instagramAccountId, contactId, now);
+    const latest = await latestRun(tx, instagramAccountId, contactId);
+    const run = (await openRun(tx, instagramAccountId, contactId, now)) ?? (latest && isAsleep(latest, now) ? latest : null);
     if (!run) return IGNORE;
     if (run.status === "ACTIVE") return { kind: "busy" };
     const contact = await tx.flowContact.findUnique({
@@ -498,8 +513,9 @@ export async function handleUnheard({
     });
     if (contact?.optedOutAt || (contact?.pausedUntil && contact.pausedUntil > now)) return IGNORE;
     // Listening takes a while: if the conversation has gone on since, nobody waits for this.
-    const later = { gt: receivedAt };
-    if (run.createdAt > receivedAt || (await tx.flowSend.count({ where: { runId: run.id, createdAt: later } })) > 0) return IGNORE;
+    // The reminder does not count: it is precisely for those who seem to have gone.
+    const later = { runId: run.id, createdAt: { gt: receivedAt }, id: { not: nudgeId(run.id) } };
+    if (run.createdAt > receivedAt || (await tx.flowSend.count({ where: later })) > 0) return IGNORE;
     const reason: FlowAnswer = {
       stepId: run.stepId ?? "",
       saveAs: "Motivo",

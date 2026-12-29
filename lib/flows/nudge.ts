@@ -4,10 +4,11 @@
  * It goes out once per conversation, never at night and only while Instagram
  * still lets the account write: 24 hours from the person's last message.
  */
+import type { FlowContact } from "@/app/generated/prisma/client";
 import { prisma } from "@/lib/db/client";
 import { sendDirectMessage } from "@/lib/instagram/provider";
 import { findStep, nudgeOf, parseSteps, renderFlowText } from "./definition";
-import { connect, describe, sendOnce, WINDOW_MS } from "./run";
+import { connect, describe, lockPerson, nudgeId, sendOnce, WINDOW_MS } from "./run";
 
 const MINUTE = 60_000;
 /** Kept free at the end, so it never lands on a closed window. */
@@ -33,6 +34,16 @@ export function nudgeTime(askedAt: number, lastInboundAt: number, afterMinutes: 
   // The night would eat up what is left: better the evening before.
   const sooner = daytime(last, -15 * MINUTE);
   return sooner >= askedAt + LEAST_MS ? sooner : null;
+}
+
+/** Whether it goes out now, by what is known of the person at this moment. */
+function isDue(contact: FlowContact | null, askedAt: Date, afterMinutes: number, now: number): boolean {
+  if (!contact?.lastInboundAt || contact.optedOutAt || (contact.pausedUntil && contact.pausedUntil.getTime() > now)) return false;
+  // They have said something since, even if it was only a photo.
+  if (contact.lastInboundAt > askedAt) return false;
+  const last = contact.lastInboundAt.getTime();
+  const due = nudgeTime(askedAt.getTime(), last, afterMinutes);
+  return due !== null && now >= due && now < last + WINDOW_MS - MARGIN_MS;
 }
 
 /** Runs every few minutes in the worker. */
@@ -61,21 +72,24 @@ export async function sweepNudges(now = Date.now()) {
       // With the AI, only when it is the person who has to say something.
       const turn = run.aiTurns.at(0);
       if (step.type === "ai" && (turn?.status !== "SENT" || turn.action !== "reply")) continue;
-      const contact = await prisma.flowContact.findUnique({
-        where: { instagramAccountId_contactId: { instagramAccountId: run.instagramAccountId, contactId: run.contactId } },
-      });
-      if (!contact?.lastInboundAt || contact.optedOutAt || (contact.pausedUntil && contact.pausedUntil.getTime() > now)) continue;
-      const due = nudgeTime(asked.createdAt.getTime(), contact.lastInboundAt.getTime(), nudge.after);
-      if (due === null || now < due || now >= contact.lastInboundAt.getTime() + WINDOW_MS - MARGIN_MS) continue;
-      // Written down first: if anything fails after this, they get none, not two.
-      const taken = await prisma.flowRun.updateMany({
-        where: { id: run.id, status: "WAITING", nudgedAt: null, updatedAt: run.updatedAt },
-        data: { nudgedAt: new Date(now) },
-      });
-      if (taken.count === 0) continue;
+      const who = { instagramAccountId: run.instagramAccountId, contactId: run.contactId };
+      const find = { where: { instagramAccountId_contactId: who } };
+      if (!isDue(await prisma.flowContact.findUnique(find), asked.createdAt, nudge.after, now)) continue;
       const { context, name } = await connect(run);
+      // Looked at again with nobody else deciding: they may have written meanwhile.
+      const taken = await prisma.$transaction(async (tx) => {
+        await lockPerson(tx, run.instagramAccountId, run.contactId);
+        if (!isDue(await tx.flowContact.findUnique(find), asked.createdAt, nudge.after, now)) return false;
+        // Written down first: if anything fails after this, they get none, not two.
+        const claimed = await tx.flowRun.updateMany({
+          where: { id: run.id, status: "WAITING", nudgedAt: null, position: run.position, lastInputId: run.lastInputId, flow: { isActive: true } },
+          data: { nudgedAt: new Date(now) },
+        });
+        return claimed.count === 1;
+      });
+      if (!taken) continue;
       const text = renderFlowText(nudge.text, name);
-      await sendOnce(run, context, text, (to) => sendDirectMessage({ ...to, message: text }), `${run.id}:nudge`);
+      await sendOnce(run, context, text, (to) => sendDirectMessage({ ...to, message: text }), nudgeId(run.id));
       sent += 1;
     } catch (error) {
       console.error(`[Flows] Reminder of conversation ${run.id} failed:`, describe(error));

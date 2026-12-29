@@ -82,6 +82,8 @@ export interface ProcessMessageJob {
   resendId?: string;
   /** Written as an answer to a story. */
   toStory?: boolean;
+  /** Not words but a photo or the like: only a conversation with the AI minds. */
+  media?: boolean;
   /** When Instagram delivered it, for one that took a while to get here (ms). */
   receivedAt?: number;
 }

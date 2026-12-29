@@ -270,6 +270,34 @@ export function parseAudioEvents(
   );
 }
 
+/** What the AI is told, and the owner reads, in place of something it cannot open. */
+const MEDIA_NAMES = new Map(Object.entries({
+  image: "una foto",
+  video: "un vídeo",
+  file: "un archivo",
+  share: "una publicación",
+  reel: "una publicación",
+  ig_reel: "una publicación",
+  ig_post: "una publicación",
+  like_heart: "un corazón",
+}));
+
+/** D-IA: photos, videos and the like, sent without any text. */
+export function parseMediaEvents(payload: WebhookPayload): WebhookMessageEvent[] {
+  if (payload.object !== "instagram") return [];
+  return (payload.entry ?? []).flatMap((entry) =>
+    (entry.messaging ?? []).flatMap(({ message, sender }) => {
+      if (!message?.mid || message.text?.trim() || message.is_echo || message.is_deleted) return [];
+      if (!entry.id || !sender?.id || sender.id === entry.id) return [];
+      const type = message.attachments?.[0]?.type;
+      // A mention in a story is not something said to the account.
+      if (type === "audio" || type === "story_mention" || (!type && !message.is_unsupported)) return [];
+      const what = (type && MEDIA_NAMES.get(type)) || "algo que no se puede abrir desde aquí";
+      return [{ instagramAccountId: entry.id, messageId: message.mid, messageText: `📎 Ha mandado ${what}`, senderId: sender.id }];
+    })
+  );
+}
+
 /**
  * D-IA: messages that left the account, whoever wrote them. Button templates
  * are dropped: only an app can send one, so they are never a person's reply.

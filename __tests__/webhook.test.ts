@@ -8,6 +8,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
   verifyWebhookSignature,
   parseCommentEvents,
+  parseMediaEvents,
   parseMessageEvents,
   parseReadEvents,
 } from "../lib/meta/webhook";
@@ -358,6 +359,24 @@ describe("parseMessageEvents", () => {
       entry: [{ id: "ig_456", time: 1234567890, messaging }],
     } as Parameters<typeof parseMessageEvents>[0];
   }
+
+  it("tells what was sent without words, and leaves the rest to others", () => {
+    const from = (message: object) => ({ sender: { id: "user_999" }, recipient: { id: "ig_456" }, message: { mid: "mid_abc", ...message } });
+    const read = (message: object) => parseMediaEvents(messagingPayload([from(message)])).map((event) => event.messageText);
+    expect(read({ attachments: [{ type: "image", payload: { url: "https://x.test/a" } }] })).toEqual(["📎 Ha mandado una foto"]);
+    expect(read({ attachments: [{ type: "ig_reel" }] })).toEqual(["📎 Ha mandado una publicación"]);
+    expect(read({ is_unsupported: true })).toEqual(["📎 Ha mandado algo que no se puede abrir desde aquí"]);
+    expect(read({ attachments: [{ type: "constructor" }] })).toEqual(["📎 Ha mandado algo que no se puede abrir desde aquí"]);
+    for (const other of [
+      { text: "mira", attachments: [{ type: "image" }] },
+      { attachments: [{ type: "audio" }] },
+      { attachments: [{ type: "story_mention" }] },
+      { attachments: [{ type: "image" }], is_echo: true },
+      { attachments: [{ type: "image" }], is_deleted: true },
+      {},
+    ])
+      expect(read(other)).toEqual([]);
+  });
 
   it("should parse an inbound DM", () => {
     const payload = messagingPayload([

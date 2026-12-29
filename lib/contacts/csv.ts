@@ -16,7 +16,8 @@ function cell(value: string | number) {
   return `"${safe.replace(/"/g, '""')}"`;
 }
 
-const day = (iso: string) => iso.slice(0, 10);
+const day = (iso: string) =>
+  new Intl.DateTimeFormat("sv-SE", { timeZone: process.env.QUIET_HOURS_TIMEZONE || "Europe/Madrid" }).format(new Date(iso));
 
 const COLUMNS: Array<[string, (contact: Contact) => string | number]> = [
   ["Usuario", (contact) => contact.name ?? ""],

@@ -16,7 +16,7 @@ export default function AiQuestions({ questions, severalAccounts, onDone }: { qu
           ? "Esto le han preguntado y no lo sabía. Contéstalo una vez y la próxima ya lo sabrá."
           : "No hay nada. Cuando alguien pregunte algo que la IA no sepa, aparecerá aquí para que se lo expliques una vez."}
       </p>
-      {questions.map((question) => <Card key={question.ids[0]} question={question} severalAccounts={severalAccounts} onDone={onDone} />)}
+      {questions.map((question) => <Card key={question.key} question={question} severalAccounts={severalAccounts} onDone={onDone} />)}
     </section>
   );
 }

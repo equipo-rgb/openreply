@@ -36,6 +36,8 @@ export async function GET(_request: NextRequest, { params }: Params) {
     success: true,
     data: {
       ...flow,
+      // Boxes saved before a field existed get it here: the editor counts on all of them.
+      steps: parseSteps(flow.steps) ?? flow.steps,
       runs: flow.runs.map((run) => ({ ...run, answers: readAnswers(run.answers) })),
       results: await readResults(flow.id, parseSteps(flow.steps) ?? []),
     },

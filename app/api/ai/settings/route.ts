@@ -44,7 +44,8 @@ export async function GET() {
 
 const bodySchema = z.object({
   account: z.string().min(1),
-  settings: saveSettingsSchema.optional(),
+  /** Only what was changed: the rest may have moved on since the page was opened. */
+  settings: z.record(z.string(), z.unknown()).optional(),
   /** What the Claude Console shows at the end, pasted as it comes. */
   connect: z.string().max(5000).optional(),
 });
@@ -55,7 +56,7 @@ export async function PUT(request: NextRequest) {
   if (!canManageWorkspace(context.role)) return fail("Tu usuario no puede cambiar la IA.", 403);
   const parsed = bodySchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return fail(firstProblem(parsed.error), 400);
-  const { settings, connect } = parsed.data;
+  const { settings: changes, connect } = parsed.data;
   const account = await prisma.instagramAccount.findFirst({
     where: { id: parsed.data.account, workspaceId: context.workspaceId },
     select: { id: true, username: true },
@@ -63,7 +64,12 @@ export async function PUT(request: NextRequest) {
   if (!account) return fail("Esa cuenta de Instagram no está en este espacio", 404);
 
   const saved = await prisma.aiSettings.findUnique({ where: { instagramAccountId: account.id } });
-  const model = settings?.model ?? saved?.model ?? defaults(account.username).model;
+  const start = defaults(account.username);
+  const names = (Object.keys(start) as Array<keyof typeof start>).filter((name) => changes && name in changes);
+  const whole = saveSettingsSchema.safeParse({ ...start, ...saved, ...changes });
+  if (names.length > 0 && !whole.success) return fail(firstProblem(whole.error), 400);
+  const settings = whole.success ? Object.fromEntries(names.map((name) => [name, whole.data[name]])) : {};
+  const model = (names.includes("model") && whole.data?.model) || saved?.model || start.model;
   const ids = connect === undefined ? null : readIds(connect);
   if (connect !== undefined && !ids)
     return fail("Ahí falta algo. Tienen que estar el código que empieza por fdrl_ y el de tu organización, que es largo y con guiones.", 400);
@@ -77,7 +83,7 @@ export async function PUT(request: NextRequest) {
   };
   await prisma.aiSettings.upsert({
     where: { instagramAccountId: account.id },
-    create: { ...defaults(account.username), ...data, instagramAccountId: account.id },
+    create: { ...start, ...data, instagramAccountId: account.id },
     update: data,
   });
   return NextResponse.json({ success: true, data: await describeAccount(account) });

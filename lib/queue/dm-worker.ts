@@ -1505,13 +1505,14 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
     if (settled.kind === "send") resendOf = settled.automationId;
     else ({ text: messageText, receivedAt } = settled);
   } else if (
-    await openResend({
+    !job.data.media &&
+    (await openResend({
       instagramAccountId,
       accountConnectionId: job.data.accountConnectionId,
       contactId: senderId,
       inputId: messageId,
       text: messageText,
-    })
+    }))
   )
     return;
 
@@ -1528,8 +1529,9 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
       text: messageText,
       receivedAt,
       toStory: job.data.toStory,
+      media: job.data.media,
     }));
-  if (taken) return;
+  if (taken || job.data.media) return;
 
   const automations = await prisma.automation.findMany({
     where: {

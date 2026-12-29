@@ -127,9 +127,45 @@ así que la versión anterior sigue funcionando sobre la misma base.
   gasto puede pasarse del tope lo que cuesten las que ya estaban en marcha.
 - **Avisos.** Slack dice cuántas respuestas esperan y de qué cuenta, nunca lo que se ha
   escrito, porque el canal es común a toda la instalación.
+- **Datos que tiene que averiguar.** Se escriben en la caja «Contesta la IA», hasta seis.
+  Los pregunta de uno en uno, los apunta en la ficha y no vuelve a preguntar lo que la
+  persona ya contó, ni en esa conversación ni en las siguientes.
+- **Memoria.** Quien contesta hasta unos siete días después sigue donde lo dejó. Si vuelve
+  con la palabra de otro recurso, gana el recurso.
+- **Fotos, vídeos y publicaciones.** La IA no los ve: se le dice que ha llegado uno y pide
+  que se lo cuenten o lo deja en manos de una persona. Fuera de una conversación con la IA
+  no hacen nada.
+- **Recordatorio** (`lib/flows/nudge.ts`). Uno por conversación, a quien se queda a medias.
+  Nunca de 22:00 a 9:00 (hora de `QUIET_HOURS_TIMEZONE`, `Europe/Madrid` si no se pone)
+  ni fuera de las 24 horas de Instagram. No sale si la persona ha mandado algo después,
+  aunque sea una foto.
+- **«No supo contestar».** Lo que le preguntan y no sabe se guarda en `OpenQuestion`, sin
+  repetir, y al contestarlo una vez pasa a las preguntas frecuentes. Lo que pregunta una
+  persona no entra nunca en la conversación de otra.
+- **Interés.** Alto, medio o bajo, con el motivo (`lib/contacts/interest.ts`). Lo que elija
+  el dueño manda sobre lo que diga la IA. La lista de contactos se filtra por interés y por
+  veces que han contactado, y se descarga en un archivo para Excel.
+- **Enlaces medidos.** Los de las conversaciones pasan por `/c/<id>` (`lib/flows/links.ts`)
+  para saber quién los abre. No se cuentan los robots.
 - **Contactos.** Juntan campañas, conversaciones, clics y respuestas de cada persona,
   también lo anterior a esta versión. Los clics por persona solo existen desde el 29 de
   diciembre de 2026: antes no se guardaba quién pulsaba.
+
+### Montar una cuenta desde un archivo
+
+`scripts/setter.ts` monta de una vez lo que sabe la IA y sus conversaciones, y la examina.
+El archivo tiene datos del negocio y no se guarda en este repositorio, que es público. Su
+forma está en `lib/setup/plan.ts`.
+
+```bash
+npx tsx scripts/setter.ts montar < plan.json             # dice qué cambiaría, sin tocar nada
+npx tsx scripts/setter.ts montar --guardar < plan.json   # lo guarda, todo o nada
+npx tsx scripts/setter.ts examen < plan.json             # conversaciones de prueba con la IA de verdad
+```
+
+No enciende nada: eso se hace siempre en pantalla. Se niega a tocar una conversación
+encendida si no se añade `--en-marcha`. El examen no escribe a nadie; gasta saldo de Claude
+de la cuenta, alrededor de un céntimo por conversación.
 
 ## El servicio que escucha los audios
 
@@ -185,6 +221,17 @@ WHERE trigger IN ('RESOURCE', 'STORY');
 ```
 
 Las que tengan audios también hay que apagarlas: la versión anterior no sabe mandarlos.
+
+Desde los enlaces medidos (migración `20270102090000_setter_data`), los botones que mandan
+las conversaciones pasan por `/c/<id>`, que las versiones anteriores no tienen: los ya
+enviados dejarían de abrirse. Antes de volver atrás, mirar a cuánta gente afecta:
+
+```sql
+SELECT count(*) FROM "FlowLink" l JOIN "FlowRun" r ON r.id = l."runId"
+WHERE r."createdAt" > now() - interval '3 days';
+```
+
+Si son más de unos pocos, mejor arreglar hacia delante. La migración no hay que deshacerla.
 
 ## El fork
 

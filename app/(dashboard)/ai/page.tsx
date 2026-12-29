@@ -104,7 +104,7 @@ export default function AiPage() {
           severalAccounts={(accounts?.length ?? 0) > 1}
           onDone={(done, added) => {
             setTab("questions");
-            setQuestions((list) => list.filter((other) => other.ids[0] !== done.ids[0]));
+            setQuestions((list) => list.filter((other) => other.key !== done.key));
             if (!added) return;
             // Saving the form later must not undo what it has just learned.
             setEdits((all) => {
@@ -134,9 +134,15 @@ export default function AiPage() {
             data={current}
             edits={edits[current.account.id] ?? {}}
             onEdits={(part) => setEdits((all) => ({ ...all, [current.account.id]: { ...all[current.account.id], ...part } }))}
-            onSaved={(updated, clean) => {
+            onSaved={(updated, stored) => {
               setAccounts((list) => list?.map((other) => (other.account.id === updated.account.id ? updated : other)) ?? null);
-              if (clean) setEdits((all) => ({ ...all, [updated.account.id]: {} }));
+              // What was typed while it was being saved is still to be saved.
+              setEdits((all) => ({
+                ...all,
+                [updated.account.id]: Object.fromEntries(
+                  Object.entries(all[updated.account.id] ?? {}).filter(([name, value]) => stored[name as keyof AiSettingsInput] !== value)
+                ),
+              }));
             }}
           />
         </div>
@@ -250,8 +256,7 @@ function AccountForm({
   data: AccountAi;
   edits: Partial<AiSettingsInput>;
   onEdits: (part: Partial<AiSettingsInput>) => void;
-  /** `clean` once what was written here is what is stored. */
-  onSaved: (data: AccountAi, clean: boolean) => void;
+  onSaved: (data: AccountAi, stored: Partial<AiSettingsInput>) => void;
 }) {
   const settings = { ...data.settings, ...edits };
   const [pasted, setPasted] = useState("");
@@ -263,7 +268,7 @@ function AccountForm({
   };
   const dirty = JSON.stringify(settings) !== JSON.stringify(data.settings);
 
-  async function send(body: { settings?: AiSettingsInput; connect?: string }, done: string) {
+  async function send(body: { settings?: Partial<AiSettingsInput>; connect?: string }, done: string) {
     setBusy(true);
     setMessage(null);
     try {
@@ -274,7 +279,7 @@ function AccountForm({
       });
       const payload = await response.json();
       if (!payload.success) throw new Error(payload.error);
-      onSaved(payload.data, body.settings !== undefined);
+      onSaved(payload.data, body.settings ?? {});
       setPasted("");
       setMessage({ ok: true, text: done });
     } catch (error) {
@@ -399,7 +404,7 @@ function AccountForm({
       </section>
 
       <div className="sticky bottom-3 flex flex-wrap items-center gap-3 rounded-xl border border-border-hover bg-[var(--ui-elevated)] p-3 shadow-2xl">
-        <button type="button" className="ui-button ui-button-primary" disabled={busy || !dirty} aria-busy={busy} onClick={() => void send({ settings }, "Guardado.")}>{dirty ? "Guardar cambios" : "Guardado"}</button>
+        <button type="button" className="ui-button ui-button-primary" disabled={busy || !dirty} aria-busy={busy} onClick={() => void send({ settings: edits }, "Guardado.")}>{dirty ? "Guardar cambios" : "Guardado"}</button>
         {message && <p role={message.ok ? "status" : "alert"} className={`min-w-0 flex-1 text-sm ${message.ok ? "text-success" : "text-error"}`}>{message.text}</p>}
       </div>
     </div>
