@@ -171,6 +171,8 @@ model InstagramAccount {
   aiSettings  AiSettings?
   resends     Resend[]
   voiceNotes  VoiceNote[]
+  flowLinks   FlowLink[]
+  openQuestions OpenQuestion[]
   aiUsage     AiUsage[]
 
   @@index([workspaceId])
@@ -531,6 +533,8 @@ model FlowRun {
   lastInputId        String
   handedOffAt        DateTime?
   alertedAt          DateTime?
+  /// Reminded once, whoever stops answering.
+  nudgedAt           DateTime?
   errorMessage       String?
   createdAt          DateTime      @default(now())
   updatedAt          DateTime      @updatedAt
@@ -539,6 +543,7 @@ model FlowRun {
   instagramAccount InstagramAccount @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
   sends            FlowSend[]
   aiTurns          AiTurn[]
+  links            FlowLink[]
 
   @@unique([flowId, startedBy])
   @@index([instagramAccountId, contactId, status])
@@ -595,12 +600,64 @@ model FlowContact {
   welcomedAt         DateTime?
   tags               String[]  @default([])
   note               String?
+  /// Set by the owner: it wins over everything else.
+  interest           Interest?
+  /// What the AI made of the conversation.
+  aiInterest         Interest?
+  aiInterestWhy      String?
+  aiInterestAt       DateTime?
+  /// Last time someone wrote to them by hand from Instagram.
+  handAt             DateTime?
   createdAt          DateTime  @default(now())
 
   instagramAccount InstagramAccount @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
 
   @@unique([instagramAccountId, contactId])
   @@index([followCheckAt])
+}
+
+enum Interest {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+/// A link sent to one person inside a conversation. It outlives the
+/// conversation, so deleting that never breaks what people already have.
+model FlowLink {
+  id                 String    @id
+  instagramAccountId String
+  contactId          String
+  runId              String?
+  stepId             String
+  button             Int
+  title              String
+  url                String
+  opens              Int       @default(0)
+  openedAt           DateTime?
+  createdAt          DateTime  @default(now())
+
+  instagramAccount InstagramAccount @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
+  run              FlowRun?         @relation(fields: [runId], references: [id], onDelete: SetNull)
+
+  @@unique([runId, stepId, button])
+  @@index([instagramAccountId, contactId])
+}
+
+/// Something the AI was asked and had no answer for.
+model OpenQuestion {
+  id                 String    @id @default(cuid())
+  instagramAccountId String
+  contactId          String
+  contactName        String?
+  text               String
+  /// Answered or discarded by the owner.
+  closedAt           DateTime?
+  createdAt          DateTime  @default(now())
+
+  instagramAccount InstagramAccount @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
+
+  @@index([instagramAccountId, closedAt, createdAt])
 }
 
 /// What the AI may say for an account, and its limits.

@@ -105,7 +105,7 @@ describe.skipIf(!DATABASE_URL)("conversation flows on a real Postgres", () => {
     expect(send.replies.mock.calls[0][0]).toMatchObject({ userId: person, text: "¿Qué buscas, laura?" });
     expect((await runs())[0].status).toBe("WAITING");
     await tap(button(0));
-    expect(send.links.mock.calls[0][0]).toMatchObject({ text: "Toma", buttons: [{ title: "Ver", url: "https://ejemplo.test" }] });
+    expect(send.links.mock.calls[0][0]).toMatchObject({ text: "Toma", buttons: [{ title: "Ver", url: expect.stringMatching(/^https?:\/\/.+\/c\/[\w-]{12}$/) }] });
     expect(send.text.mock.calls[0][0].message).toBe("Suerte");
     const [run] = await runs();
     expect(run.status).toBe("DONE");

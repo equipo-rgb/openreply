@@ -4,6 +4,7 @@ import { whatIsMissing } from "@/lib/ai/settings";
 import { prisma } from "@/lib/db/client";
 import { audioIds, audioProblem } from "@/lib/flows/audios";
 import { parseSteps } from "@/lib/flows/definition";
+import { readResults } from "@/lib/flows/results";
 import { readAnswers } from "@/lib/flows/run";
 import { findClashes, firstProblem, updateFlowSchema } from "@/lib/flows/store";
 import { canManageWorkspace, getCurrentWorkspaceContext } from "@/lib/workspace-access";
@@ -26,14 +27,18 @@ export async function GET(_request: NextRequest, { params }: Params) {
       runs: {
         orderBy: { createdAt: "desc" },
         take: 30,
-        select: { id: true, contactName: true, status: true, answers: true, createdAt: true },
+        select: { id: true, contactId: true, contactName: true, status: true, answers: true, createdAt: true },
       },
     },
   });
   if (!flow) return missing();
   return NextResponse.json({
     success: true,
-    data: { ...flow, runs: flow.runs.map((run) => ({ ...run, answers: readAnswers(run.answers) })) },
+    data: {
+      ...flow,
+      runs: flow.runs.map((run) => ({ ...run, answers: readAnswers(run.answers) })),
+      results: await readResults(flow.id, parseSteps(flow.steps) ?? []),
+    },
     clashes: await findClashes(flow),
   });
 }

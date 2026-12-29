@@ -188,14 +188,14 @@ async function conversaciones(e) {
 
   await Promise.all(Array.from({ length: 3 }, () => escribir("persona_f1", "¡Empezar!", "f_1")));
   const pregunta = plantilla(await hasta(async () => (await mensajes())[0], "pregunta de la conversación"));
-  assert.deepEqual(pregunta.buttons.map((b) => [b.type, b.title, b.url]), [["postback", "Quiero aprender", undefined], ["postback", "Es para mi empresa", undefined], ["web_url", "Ver la web", "https://ejemplo.test/w"]]);
+  assert.deepEqual(await Promise.all(pregunta.buttons.map(async (b) => [b.type, b.title, await destino(b.url)])), [["postback", "Quiero aprender", undefined], ["postback", "Es para mi empresa", undefined], ["web_url", "Ver la web", "https://ejemplo.test/w"]]);
   assert.match(pregunta.text, /^¡Buenas, cuentaprueba!/);
   await espera(1500);
   assert.equal((await mensajes()).length, 1);
   await falso("/__vaciar");
   await Promise.all([pulsar("persona_f1", pregunta.buttons[0].payload, "f_toque"), pulsar("persona_f1", pregunta.buttons[0].payload, "f_toque2")]);
   const enlace = plantilla(await hasta(async () => (await mensajes())[0], "mensaje con enlace"));
-  assert.deepEqual(enlace.buttons.map((b) => [b.type, b.url]), [["web_url", "https://ejemplo.test/m"]]);
+  assert.deepEqual(await Promise.all(enlace.buttons.map(async (b) => [b.type, await destino(b.url)])), [["web_url", "https://ejemplo.test/m"]]);
   await espera(2500);
   assert.equal((await mensajes()).length, 1);
   ok("la palabra abre la conversación y el botón la sigue, una sola vez aunque llegue repetido");
@@ -270,7 +270,7 @@ async function inteligencia(e) {
     assert.equal((await fetch(`${BASE}${ruta}`, { redirect: "manual" })).status, 401, ruta);
 
   const pasosIa = [
-    { id: "ia", type: "ai", text: "Averigua si quiere aprender o si tiene una empresa", options: [{ title: "Quiere aprender por su cuenta", next: "curso" }, { title: "Tiene una empresa y quiere ayuda", next: "yo" }], maxMessages: 4, next: "yo" },
+    { id: "ia", type: "ai", text: "Averigua si quiere aprender o si tiene una empresa", options: [{ title: "Quiere aprender por su cuenta", next: "curso" }, { title: "Tiene una empresa y quiere ayuda", next: "yo" }], maxMessages: 4, ask: ["A qué se dedica", "Qué ha probado"], nudge: { after: 180, text: "Sigues por ahi, {username}?" }, next: "yo" },
     { id: "curso", type: "message", text: "Aquí tienes las mentorías", links: [{ title: "Ver", url: "https://ejemplo.test/mentorias" }], next: null, tag: "Quiere aprender" },
     { id: "yo", type: "handoff", text: "En un rato te contestamos" },
   ];
@@ -341,6 +341,12 @@ async function inteligencia(e) {
   await escribir("persona_ia2", "vale, quiero aprender", "ia_6");
   await hasta(async () => (await textos()).length === 3, "enlace tras elegir aprender", 60_000);
   assert.equal((await textos())[2], "Aquí tienes las mentorías");
+  const ofrecido = (await enviados()).filter((l) => l.borde === "messages").at(-1).enviado.message.attachment.payload.buttons[0].url;
+  const abiertos = async () => (await web("/api/contacts/a1/persona_ia2")).data.contact.clicks;
+  assert.equal(await destino(ofrecido), "https://ejemplo.test/mentorias");
+  assert.equal(await abiertos(), 0, "un robot no cuenta");
+  assert.equal(await destino(ofrecido, "Mozilla/5.0 (iPhone) Instagram 400"), "https://ejemplo.test/mentorias");
+  assert.equal(await abiertos(), 1);
   assert.equal((await web("/api/ai/turns")).data.length, 0);
   ok("avisa de que es una IA, retiene un precio inventado y acaba mandando el enlace fijo");
 
@@ -401,7 +407,8 @@ async function inteligencia(e) {
   assert.equal(antigua.contacts[0].resources[0].name, "botones");
   const empresas = (await web(`/api/contacts?tag=${encodeURIComponent("Tiene empresa")}`)).data;
   assert.deepEqual(empresas.contacts.map((c) => c.id), ["persona_ia1"]);
-  assert.deepEqual(empresas.contacts[0].answers.at(-1), { name: "Negocio", value: "clínica dental" });
+  assert.deepEqual(empresas.contacts[0].answers.at(-1), { name: "A qué se dedica", value: "clínica dental" });
+  assert.deepEqual(empresas.contacts[0].interest, { level: "HIGH", why: "Tiene un problema concreto en su empresa", from: "ai" });
   assert.equal((await web("/api/contacts", "POST", { filters: { campaign: e.ids.botones }, tag: "Claude", on: true })).estado, 200);
   const etiquetadas = (await web("/api/contacts?tag=Claude")).data;
   assert.ok(etiquetadas.found > 0 && etiquetadas.contacts.every((c) => c.resources.some((r) => r.id === e.ids.botones)));
@@ -410,6 +417,18 @@ async function inteligencia(e) {
   assert.equal(ficha.contact.note, "Llamar el lunes");
   assert.ok(ficha.history.some((m) => m.kind === "said" && m.text === "tengo una empresa"));
   assert.equal((await web("/api/contacts/otra/persona_ia1")).estado, 404);
+  assert.equal((await web("/api/contacts/a1/persona_ia1", "PATCH", { interest: "LOW" })).data.interest.from, "owner");
+  assert.equal((await web("/api/contacts/a1/persona_ia1", "PATCH", { interest: null })).data.interest.level, "HIGH");
+  assert.equal((await web("/api/contacts/a1/persona_ia1", "PATCH", { interest: "RARO" })).estado, 400);
+  assert.deepEqual((await web("/api/contacts?interest=HIGH&q=clinica")).data.contacts.map((c) => c.id), ["persona_ia1"]);
+  assert.equal((await web("/api/contacts?days=-7")).data.found, 0);
+  assert.equal((await fetch(`${BASE}/api/contacts/export`, { redirect: "manual" })).status, 401);
+  const hoja = await fetch(`${BASE}/api/contacts/export?interest=HIGH&q=clinica`, { headers: { cookie: "authjs.session-token=sesion-de-prueba" } });
+  assert.match(hoja.headers.get("content-type"), /text\/csv/);
+  const filas = (await hoja.text()).trim().split("\r\n");
+  assert.equal(filas.length, 2);
+  assert.match(filas[1], /"Alto";"Tiene un problema concreto en su empresa"/);
+  ok("cada persona tiene su nivel de interés, se puede cambiar a mano, filtrar por él y descargar la lista");
 
   // Un clic de esa persona, con el enlace que recibió de verdad.
   await falso("/__vaciar");
@@ -418,6 +437,30 @@ async function inteligencia(e) {
   assert.ok([302, 303, 307, 308].includes((await fetch(boton.url.replace("localhost", "127.0.0.1"), { redirect: "manual", headers: { "user-agent": "Mozilla/5.0 (iPhone)" } })).status));
   await hasta(async () => (await web("/api/contacts?q=persona_clic")).data.contacts[0]?.clicks === 1, "clic apuntado a su persona");
   ok("contactos: historial anterior, etiquetas, filtros, notas y clics de cada persona");
+
+  // Lo que no sabe contestar se guarda, y con la respuesta pasa a saberlo.
+  assert.equal((await fetch(`${BASE}/api/ai/questions`, { redirect: "manual" })).status, 401);
+  await q(`update "AiSettings" set "autoSend"=true,"minDelaySeconds"=1,"maxDelaySeconds"=1`);
+  for (const [n, persona] of ["persona_ia5", "persona_ia6"].entries()) {
+    await escribir(persona, "hablamos", `ia_p${n}`);
+    await hasta(async () => (await q(`select count(*)::int n from "AiTurn" where "contactId"=$1 and status='SENT'`, [persona]))[0].n === 1, "saludo");
+    await escribir(persona, "se puede pagar a plazos?", `ia_q${n}`);
+  }
+  const dudas = await hasta(async () => { const l = (await web("/api/ai/questions")).data; return l[0]?.people.length === 2 && l; }, "dos personas con la misma duda", 30_000);
+  assert.equal(dudas.length, 1);
+  assert.equal(dudas[0].text, "¿Se puede pagar a plazos?");
+  const contestar = { do: "answer", ids: dudas[0].ids, question: dudas[0].text, answer: "Sí, en dos veces." };
+  assert.equal((await web("/api/ai/questions", "POST", contestar)).estado, 200);
+  assert.equal((await web("/api/ai/questions", "POST", contestar)).estado, 409);
+  assert.match((await web("/api/ai/settings")).data[0].settings.faq, /¿Hace falta programar\? No\.\n¿Se puede pagar a plazos\? Sí, en dos veces\.$/);
+  assert.deepEqual((await web("/api/ai/questions")).data, []);
+  await escribir("persona_ia6", "y plazos de cuanto?", "ia_q9");
+  await hasta(async () => (await web("/api/ai/questions")).data.length === 1, "otra duda para la captura", 30_000);
+  const { results } = (await web(`/api/flows/${flujo.id}`)).data;
+  assert.ok(results.started >= 5 && results.answered >= 4 && results.opened === 1 && results.handedOver >= 2, JSON.stringify(results));
+  assert.deepEqual(results.choices[0].options.map((o) => o.count), [1, 1]);
+  await q(`update "AiSettings" set "autoSend"=false`);
+  ok("guarda lo que no sabe contestar, lo aprende con la respuesta y cuenta los resultados de la conversación");
 
   // Algo que ver en las capturas: una respuesta pendiente de aprobar.
   await q(`update "AiSettings" set "minDelaySeconds"=1,"maxDelaySeconds"=1`);
@@ -429,9 +472,18 @@ async function inteligencia(e) {
     assert.equal(r.status, 200, p);
   }
   // Nombres inventados, para que las capturas se entiendan.
-  await q(`update "FlowRun" set "contactName"=case "contactId" when 'persona_ia1' then 'laura.gestoria' when 'persona_ia4' then 'marcos.reformas' else 'persona.' || right("contactId",2) end`);
+  await q(`update "FlowRun" set "contactName"=case "contactId" when 'persona_ia1' then 'laura.gestoria' when 'persona_ia4' then 'marcos.reformas' when 'persona_ia6' then 'nuria.fisio' else 'persona.' || right("contactId",2) end`);
   const estado = JSON.parse(readFileSync(ESTADO, "utf8"));
   writeFileSync(ESTADO, JSON.stringify({ ...estado, ids: { ...estado.ids, conIa: flujo.id } }));
+}
+
+// Adónde lleva el enlace propio de un botón, mirado como un robot: no cuenta.
+async function destino(url, agente = "curl") {
+  if (!url) return url;
+  assert.match(url, /\/c\/[\w-]{12}$/);
+  const r = await fetch(url.replace("localhost", "127.0.0.1"), { redirect: "manual", headers: { "user-agent": agente } });
+  assert.equal(r.status, 302);
+  return r.headers.get("location");
 }
 
 // Un audio de dos segundos, como el que sale del editor.
@@ -590,7 +642,7 @@ async function audiosRecibidos() {
   const ficha = await (await fetch(`${BASE}/api/contacts/a1/persona_o1`, { headers: { cookie: "authjs.session-token=sesion-de-prueba" } })).json();
   const historia = JSON.stringify(ficha);
   assert.match(historia, /🎤 Audio: Empezar"/);
-  assert.match(historia, /🎤 Audio que no se entiende/);
+  assert.match(historia, /🎤 Audio que no se ha podido pasar a texto/);
   await q(`update "FlowRun" set "contactName"='carla.estudio' where "contactId"='persona_o1'`);
   const estado = JSON.parse(readFileSync(ESTADO, "utf8"));
   writeFileSync(ESTADO, JSON.stringify({ ...estado, ids: { ...estado.ids, habla: "persona_o1" } }));

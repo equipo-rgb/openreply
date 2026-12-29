@@ -56,9 +56,14 @@ vi.mock("@/lib/instagram/provider", () => ({
 
 import { filterContacts, contactFiltersSchema } from "../lib/contacts/filter";
 import { listContacts, readHistory, savePerson, tagPeople } from "../lib/contacts/store";
+import { answerQuestions, discardQuestions, listQuestions } from "../lib/ai/questions";
 import { handleAiTurn, sweepAiTurns } from "../lib/flows/ai-turns";
 import { pauseAfterHumanReplies } from "../lib/flows/human-reply";
-import { handleFlowMessage, readAnswers } from "../lib/flows/run";
+import { openLink } from "../lib/flows/links";
+import { sweepNudges } from "../lib/flows/nudge";
+import { readResults } from "../lib/flows/results";
+import { parseSteps } from "../lib/flows/definition";
+import { handleFlowMessage, readAnswers, sweepFlows } from "../lib/flows/run";
 import { knownTags } from "../lib/flows/tags";
 import { RateLimitError } from "../lib/meta/client";
 import { openResend, settleResend, sweepResends } from "../lib/flows/resend";
@@ -83,6 +88,8 @@ interface Answer {
   message?: string;
   learned?: Array<{ name: string; value: string }>;
   tags?: string[];
+  interest?: { level: string; why: string };
+  unknown?: string;
 }
 /** What the fake Claude says next, and everything it has been asked. */
 let answers: Answer[] = [];
@@ -124,7 +131,7 @@ describe.skipIf(!DATABASE_URL)("the AI in a conversation, on a real Postgres", (
         response.end(
           JSON.stringify({
             id: "msg_1", type: "message", role: "assistant", model: "claude-sonnet-5-6", stop_reason: stop, stop_sequence: null,
-            content: [{ type: "text", text: JSON.stringify({ exit: 0, message: "", learned: [], tags: [], reason: "porque sí", ...answer }) }],
+            content: [{ type: "text", text: JSON.stringify({ exit: 0, message: "", learned: [], tags: [], reason: "porque sí", interest: { level: "no se sabe", why: "" }, unknown: "", ...answer }) }],
             usage: { input_tokens: 1000, output_tokens: 100 },
           })
         );
@@ -383,6 +390,171 @@ describe.skipIf(!DATABASE_URL)("the AI in a conversation, on a real Postgres", (
     expect(await listContacts("otro")).toEqual([]);
   });
 
+  /** As if everything had been said that many hours before `now`. */
+  async function backdate(hours: number, now = Date.now()) {
+    const at = new Date(now - hours * 3_600_000);
+    await state.db.flowSend.updateMany({ where: { run: { contactId: person } }, data: { createdAt: at } });
+    await state.db.flowContact.updateMany({ where: { contactId: person }, data: { lastInboundAt: at } });
+    await state.db.flowRun.updateMany({ where: { contactId: person }, data: { updatedAt: at } });
+  }
+
+  it("picks up the thread with whoever answers days later, but not weeks later", async () => {
+    await write("empezar");
+    await due();
+    await backdate(50);
+    await sweepFlows();
+    expect((await run()).status).toBe("EXPIRED");
+    expect(await write("perdona, que no lo vi")).toBe(true);
+    expect((await run()).status).toBe("WAITING");
+    await due();
+    expect(sent()).toHaveLength(2);
+    expect(asked[1].messages[0].content).toContain("perdona, que no lo vi");
+    expect(asked[1].messages[0].content).toContain("¿Qué te gustaría hacer?");
+
+    await backdate(8 * 24);
+    expect(await write("hola")).toBe(false);
+    person = `persona_${++count}`;
+    await write("empezar");
+    await due();
+    await backdate(50);
+    await state.db.flow.update({ where: { id: "f1" }, data: { isActive: false } });
+    expect(await write("hola")).toBe(false);
+  });
+
+  it("asks for what the owner wants to know, and never twice", async () => {
+    await state.db.flow.update({ where: { id: "f1" }, data: { steps: [{ ...STEPS[0], ask: ["A qué se dedica", "Qué ha probado"] }, STEPS[1], STEPS[2]] } });
+    await write("empezar");
+    await due();
+    await write("tengo una clínica dental");
+    answers = [{ action: "exit", exit: 2, learned: [{ name: "a que se dedica", value: "clínica dental" }] }];
+    await due();
+    expect(asked[0].system[1].text).toContain("A qué se dedica, Qué ha probado");
+    expect(readAnswers((await run()).answers)[0]).toMatchObject({ saveAs: "A qué se dedica", value: "clínica dental" });
+    // Another conversation later on already knows it.
+    await state.db.flowRun.updateMany({ where: { contactId: person }, data: { status: "DONE" } });
+    await state.db.flowContact.updateMany({ where: { contactId: person }, data: { pausedUntil: null } });
+    await write("empezar");
+    await due();
+    expect(asked[2].messages[0].content).toContain("A qué se dedica: clínica dental");
+    expect(asked[2].messages[0].content).not.toContain("Camino");
+  });
+
+  it("notes down the interest and what it could not answer, and learns the answer", async () => {
+    await write("empezar");
+    answers = [{ action: "reply", message: "Eso te lo miro", interest: { level: "alto", why: "Quiere empezar ya" }, unknown: "¿Se puede pagar a plazos?" }];
+    await due();
+    const [found] = await listContacts("w1", { accountId: "a1", personId: person });
+    expect(found.interest).toEqual({ level: "HIGH", why: "Quiere empezar ya", from: "ai" });
+    await write("y a plazos?");
+    answers = [{ action: "reply", message: "Eso te lo miro", unknown: "¿Se puede pagar a plazos?" }];
+    await due();
+    const first = person;
+    person = `persona_${++count}`;
+    await write("empezar");
+    answers = [{ action: "reply", message: "Eso te lo miro", unknown: "se puede pagar a plazos" }];
+    await due();
+    const [question] = await listQuestions("w1");
+    expect(question.people.map((one) => one.id)).toEqual([person, first]);
+    expect(question.ids).toHaveLength(2);
+    expect(await listQuestions("otro")).toEqual([]);
+    expect(await answerQuestions("otro", question.ids, question.text, "Sí")).toHaveProperty("problem");
+    expect(await answerQuestions("w1", question.ids, "¿Se puede pagar a plazos?", "Sí, en dos veces.")).toEqual({ added: "¿Se puede pagar a plazos? Sí, en dos veces." });
+    expect((await state.db.aiSettings.findFirstOrThrow()).faq).toBe("¿Se puede pagar a plazos? Sí, en dos veces.");
+    expect(await listQuestions("w1")).toEqual([]);
+    await state.db.openQuestion.create({ data: { instagramAccountId: "a1", contactId: person, text: "¿Hay parking?" } });
+    await discardQuestions("w1", (await listQuestions("w1"))[0].ids);
+    expect(await listQuestions("w1")).toEqual([]);
+    // What the owner says wins, and can be taken back.
+    await savePerson("a1", first, { interest: "LOW" });
+    expect((await listContacts("w1", { accountId: "a1", personId: first }))[0].interest).toMatchObject({ level: "LOW", from: "owner" });
+    await savePerson("a1", first, { interest: null });
+    expect((await listContacts("w1", { accountId: "a1", personId: first }))[0].interest.level).toBe("HIGH");
+  });
+
+  it("counts who opens the links of a conversation, and leaves robots out", async () => {
+    await write("empezar");
+    answers = [{ action: "exit", exit: 1, message: "Va" }];
+    await due();
+    const { url } = send.links.mock.calls[0][0].buttons[0];
+    const id = url.split("/c/")[1];
+    expect(await openLink(id, "facebookexternalhit/1.1")).toBe("https://ejemplo.test");
+    expect(await openLink(id, null)).toBe("https://ejemplo.test");
+    expect(await openLink("no-existe", "Mozilla/5.0")).toBeNull();
+    const record = async () => (await listContacts("w1", { accountId: "a1", personId: person }))[0];
+    expect((await record()).clicks).toBe(0);
+    expect((await readResults("f1", parseSteps(STEPS)!)).opened).toBe(0);
+    await openLink(id, "Mozilla/5.0 (iPhone) Instagram 400");
+    await openLink(id, "Mozilla/5.0 (iPhone) Instagram 400");
+    expect(await record()).toMatchObject({ clicks: 2, interest: { from: "signs" } });
+    expect((await record()).interest.why).toContain("Ha abierto 2 enlaces, ha abierto lo que le has ofrecido hablando");
+    expect((await readHistory("a1", person)).map((moment) => moment.text)).toContain("Abrió «Ver» (2 veces)");
+    const results = await readResults("f1", parseSteps(STEPS)!);
+    expect(results.opened).toBe(1);
+    expect(results.choices).toMatchObject([{ stepId: "ia", options: [{ title: "Quiere aprender" }, { title: "Tiene empresa" }] }]);
+    expect(results.choices[0].options[0].count).toBeGreaterThan(0);
+    // The address still works once the conversation is gone.
+    await state.db.flowRun.deleteMany({ where: { contactId: person } });
+    expect(await openLink(id, "Mozilla/5.0")).toBe("https://ejemplo.test");
+  });
+
+  it("leaves out of the list whoever only writes to the account", async () => {
+    expect(await write("quedamos mañana?")).toBe(false);
+    expect((await listContacts("w1")).some((contact) => contact.id === person)).toBe(false);
+    await savePerson("a1", person, { note: "Mi primo" });
+    expect((await listContacts("w1")).some((contact) => contact.id === person)).toBe(true);
+  });
+
+  describe("the reminder", () => {
+    /** Midday in Madrid, whatever the time of the machine. */
+    const noon = Date.parse(`${new Date().toISOString().slice(0, 10)}T11:00:00Z`);
+    const nudge = { after: 180, text: "Sigues por ahi, {username}?" };
+    beforeEach(async () => {
+      await state.db.flowRun.updateMany({ data: { status: "DONE" } });
+      await state.db.flow.update({ where: { id: "f1" }, data: { steps: [{ ...STEPS[0], nudge }, STEPS[1], STEPS[2]] } });
+    });
+
+    it("goes out once, when it is due, and the answer carries on", async () => {
+      await write("empezar");
+      await due();
+      await backdate(2, noon);
+      expect(await sweepNudges(noon)).toBe(0);
+      await backdate(4, noon);
+      expect(await sweepNudges(noon + 12 * 3_600_000)).toBe(0);
+      expect((await Promise.all([1, 2, 3].map(() => sweepNudges(noon)))).reduce((sum, one) => sum + one)).toBe(1);
+      expect(sent().at(-1)).toBe("Sigues por ahi, laura?");
+      await backdate(5, noon);
+      expect(await sweepNudges(noon)).toBe(0);
+      expect(sent()).toHaveLength(2);
+      await write("si, dime");
+      await due();
+      expect(asked[1].messages[0].content).toContain("Sigues por ahi, laura?");
+      expect(sent()).toHaveLength(3);
+    });
+
+    it("stays quiet when it is not their turn, someone took over or they asked for silence", async () => {
+      await tune({ autoSend: false });
+      await write("empezar");
+      await due();
+      await backdate(4, noon);
+      expect(await sweepNudges(noon)).toBe(0);
+      await tune({ autoSend: true });
+      for (const data of [{ pausedUntil: new Date(noon + 3_600_000) }, { optedOutAt: new Date() }]) {
+        person = `persona_${++count}`;
+        await write("empezar");
+        await due();
+        await backdate(4, noon);
+        await state.db.flowContact.updateMany({ where: { contactId: person }, data });
+        expect(await sweepNudges(noon)).toBe(0);
+      }
+      person = `persona_${++count}`;
+      await write("empezar");
+      await due();
+      await backdate(4, noon);
+      await state.db.flow.update({ where: { id: "f1" }, data: { isActive: false } });
+      expect(await sweepNudges(noon)).toBe(0);
+    });
+  });
+
   describe("someone says a resource never arrived", () => {
     const complain = (text: string, inputId = `mid_${++count}`) =>
       openResend({ instagramAccountId: "ig", accountConnectionId: "a1", contactId: person, inputId, text });
@@ -603,7 +775,7 @@ describe.skipIf(!DATABASE_URL)("the AI in a conversation, on a real Postgres", (
       expect((await turns()).at(-1)!.status).toBe("DISCARDED");
       await due();
       expect(sent()).toHaveLength(1);
-      expect((await readHistory("a1", person)).map((moment) => moment.text)).toContain("🎤 Audio que no se entiende");
+      expect((await readHistory("a1", person)).map((moment) => moment.text)).toContain("🎤 Audio que no se ha podido pasar a texto. Escúchalo en Instagram");
       // Someone answers by hand from here on: the next one is theirs to hear.
       await say("hola?");
       expect(await notes()).toHaveLength(1);

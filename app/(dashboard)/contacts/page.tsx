@@ -3,6 +3,7 @@
 /** Everyone who has asked for something or talked to the account. */
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import InterestBadge from "@/components/interest-badge";
 import type { Contact, ContactFilters } from "@/lib/contacts/filter";
 
 interface Option {
@@ -20,8 +21,9 @@ interface Results {
 }
 
 const EVERYONE: ContactFilters = {
-  q: "", account: "", tag: "", campaign: "", min: 0, opened: "", waiting: "", sort: "recent",
+  q: "", account: "", tag: "", campaign: "", min: 0, interest: "", times: 0, days: 0, opened: "", waiting: "", sort: "recent",
 };
+const asQuery = (filters: ContactFilters) => Object.fromEntries(Object.entries(filters).map(([name, value]) => [name, String(value)]));
 const day = (iso: string) => new Date(iso).toLocaleDateString("es-ES", { day: "numeric", month: "short", year: "numeric" });
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -36,10 +38,7 @@ export default function ContactsPage() {
 
   const load = useCallback(async (signal?: AbortSignal) => {
     try {
-      const query = new URLSearchParams({
-        ...Object.fromEntries(Object.entries(filters).map(([name, value]) => [name, String(value)])),
-        page: String(page),
-      });
+      const query = new URLSearchParams({ ...asQuery(filters), page: String(page) });
       const response = await fetch(`/api/contacts?${query}`, { cache: "no-store", signal });
       const payload = await response.json();
       if (!payload.success) throw new Error(payload.error);
@@ -101,7 +100,7 @@ export default function ContactsPage() {
   return (
     <div className="space-y-6">
       <p className="max-w-2xl text-sm text-muted">
-        Todas las personas que te han pedido algo: qué recursos, cuántas veces y qué te han contado. Los enlaces que abre cada una se cuentan desde el 29 de diciembre de 2026.
+        Todas las personas que te han pedido algo o han hablado contigo: cuántas veces, qué te han contado y cuánto interés tienen. Se quedan aquí, no pasan a ningún otro sitio.
       </p>
 
       <section aria-label="Buscar" className="panel space-y-4 rounded-xl p-5">
@@ -110,17 +109,21 @@ export default function ContactsPage() {
           <input className="ui-field" type="search" placeholder="@usuario" value={filters.q} onChange={(event) => filter({ q: event.target.value })} />
         </label>
         <div className="flex flex-wrap gap-2">
+          <button type="button" className={`ui-button ${filters.interest === "HIGH" ? "ui-button-primary" : ""}`} aria-pressed={filters.interest === "HIGH"} onClick={() => filter({ interest: filters.interest === "HIGH" ? "" : "HIGH" })}>Interés alto</button>
           <button type="button" className={`ui-button ${filters.waiting ? "ui-button-primary" : ""}`} aria-pressed={filters.waiting === "yes"} onClick={() => filter({ waiting: filters.waiting ? "" : "yes" })}>Te toca contestar</button>
-          <button type="button" className={`ui-button ${filters.min >= 2 ? "ui-button-primary" : ""}`} aria-pressed={filters.min >= 2} onClick={() => filter({ min: filters.min >= 2 ? 0 : 2 })}>Han pedido 2 o más recursos</button>
+          <button type="button" className={`ui-button ${filters.times >= 2 ? "ui-button-primary" : ""}`} aria-pressed={filters.times >= 2} onClick={() => filter({ times: filters.times >= 2 ? 0 : 2 })}>Han contactado 2 o más veces</button>
         </div>
         <details>
         <summary className="min-h-11 cursor-pointer content-center text-sm font-medium">Más filtros</summary>
         <div className="mt-3 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {select("Interés", filters.interest, [["", "Cualquiera"], ["HIGH", "Alto"], ["MEDIUM", "Medio"], ["LOW", "Bajo"]], (value) => filter({ interest: value as ContactFilters["interest"] }))}
+          {select("Cuántas veces ha contactado", String(filters.times), [["0", "Da igual"], ["2", "2 o más"], ["3", "3 o más"], ["5", "5 o más"], ["10", "10 o más"]], (value) => filter({ times: Number(value) }))}
+          {select("Cuándo supiste de ella por última vez", String(filters.days), [["0", "Da igual"], ["7", "En los últimos 7 días"], ["30", "En los últimos 30 días"], ["-30", "Hace más de 30 días"], ["-90", "Hace más de 90 días"]], (value) => filter({ days: Number(value) }))}
           {select("Etiqueta", filters.tag, [["", "Cualquiera"], ...(results?.tags ?? []).map((name): [string, string] => [name, name])], (value) => filter({ tag: value }))}
           {select("Ha pedido", filters.campaign, [["", "Cualquier recurso"], ...(results?.campaigns ?? []).map(({ id, name }): [string, string] => [id, name])], (value) => filter({ campaign: value }))}
           {select("Cuántos recursos distintos", String(filters.min), [["0", "Da igual"], ["2", "2 o más"], ["3", "3 o más"], ["5", "5 o más"], ["10", "10 o más"]], (value) => filter({ min: Number(value) }))}
           {select("Ha abierto algún enlace", filters.opened, [["", "Da igual"], ["yes", "Sí"], ["no", "No, que se sepa"]], (value) => filter({ opened: value as ContactFilters["opened"] }))}
-          {select("Primero", filters.sort, [["recent", "Los más recientes"], ["most", "Los que más piden"]], (value) => filter({ sort: value as ContactFilters["sort"] }))}
+          {select("Primero", filters.sort, [["recent", "Los más recientes"], ["interest", "Los que más interés tienen"], ["most", "Los que más contactan"]], (value) => filter({ sort: value as ContactFilters["sort"] }))}
           {(results?.accounts.length ?? 0) > 1 &&
             select("Cuenta", filters.account, [["", "Todas"], ...results!.accounts.map(({ id, name }): [string, string] => [id, `@${name}`])], (value) => filter({ account: value }))}
         </div>
@@ -143,6 +146,7 @@ export default function ContactsPage() {
               {filtering && <span className="text-muted"> de {results.total}</span>}
               {filtering && <button type="button" className="ml-3 font-medium text-accent underline" onClick={() => { setPage(1); setFilters(EVERYONE); }}>Ver todas</button>}
               {notice && <span className="ml-3 text-success">{notice}</span>}
+              {results.found > 0 && <a className="ml-3 font-medium text-accent underline" href={`/api/contacts/export?${new URLSearchParams(asQuery(filters))}`} download>Descargar en Excel</a>}
             </p>
             {filtering && results.found > 0 && (
               <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); void tagAll(true); }}>
@@ -170,15 +174,15 @@ export default function ContactsPage() {
                 <Link href={`/contacts/${contact.accountId}/${contact.id}`} className="panel block space-y-2 rounded-xl p-4 hover:border-border-hover sm:px-5">
                   <span className="flex flex-wrap items-center gap-2">
                     <span className="min-w-0 break-all text-base font-medium">{contact.name ? `@${contact.name}` : "Sin nombre visible"}</span>
+                    <InterestBadge level={contact.interest.level} />
                     {contact.waiting && <span className="rounded-full bg-warning/10 px-2.5 py-1 text-xs font-medium text-warning">Te toca contestar</span>}
                     {contact.tags.map((name) => <span key={name} className="rounded-full bg-accent/10 px-2.5 py-1 text-xs font-medium text-accent">{name}</span>)}
                     <span className="text-xs text-muted sm:ml-auto">{contact.lastAt && day(contact.lastAt)}{results.accounts.length > 1 && ` · @${contact.accountName}`}</span>
                   </span>
                   <span className="ui-tabular block text-sm">
                     {[
-                      count(contact.resources.length, "recurso", "recursos"),
-                      contact.asked > contact.resources.length && `${contact.asked} peticiones`,
-                      contact.clicks > 0 && `ha abierto ${count(contact.clicks, "enlace", "enlaces")}`,
+                      contact.times > 0 && `Ha contactado ${count(contact.times, "vez", "veces")}`,
+                      contact.interest.why,
                     ].filter(Boolean).join(" · ")}
                   </span>
                   {contact.resources.length > 0 && (

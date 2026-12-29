@@ -72,6 +72,7 @@ export async function pauseAfterHumanReplies(
 
 async function pauseAfterHumanReply(echo: EchoEvent, accountId: string | undefined) {
   if (!accountId) return;
+  const now = new Date();
   const active = await prisma.flow.count({
     where: { instagramAccountId: accountId, isActive: true },
   });
@@ -82,7 +83,7 @@ async function pauseAfterHumanReply(echo: EchoEvent, accountId: string | undefin
   )
     return;
   if (echo.audio && (await isAutomaticAudio(echo))) return;
-  const pausedUntil = new Date(Date.now() + HUMAN_PAUSE_MS);
+  const pausedUntil = new Date(now.getTime() + HUMAN_PAUSE_MS);
   await prisma.flowContact.upsert({
     where: {
       instagramAccountId_contactId: {
@@ -90,8 +91,8 @@ async function pauseAfterHumanReply(echo: EchoEvent, accountId: string | undefin
         contactId: echo.contactId,
       },
     },
-    create: { instagramAccountId: accountId, contactId: echo.contactId, pausedUntil },
-    update: { pausedUntil },
+    create: { instagramAccountId: accountId, contactId: echo.contactId, pausedUntil, handAt: now },
+    update: { pausedUntil, handAt: now },
   });
   // Nobody is waiting for an answer any more, neither theirs nor the AI's.
   const who = { instagramAccountId: accountId, contactId: echo.contactId };

@@ -11,6 +11,8 @@ export const MAX_STEPS = 20;
 export const MAX_OPTIONS = 3;
 /** Ways out of an AI box, besides handing over to a person. */
 export const MAX_EXITS = 4;
+/** Things the AI has to find out: more than this is an interrogation. */
+export const MAX_ASK = 6;
 /** Instagram cuts a message with buttons at 640 characters. */
 export const MAX_TEXT_WITH_BUTTONS = 640;
 /** Instagram counts bytes here, and an accent or an emoji takes several. */
@@ -42,6 +44,17 @@ const audio = z
   })
   .optional();
 
+/** Hours it can wait for someone who has stopped answering, in minutes. */
+export const NUDGE_WAITS = [180, 1200] as const;
+/** Written to them once if they do not answer. */
+const nudge = z
+  .object({
+    after: z.union([z.literal(NUDGE_WAITS[0]), z.literal(NUDGE_WAITS[1])]),
+    text: z.string().trim().min(1, "Falta el texto de un recordatorio").max(MAX_TEXT),
+  })
+  .optional();
+export type Nudge = NonNullable<z.infer<typeof nudge>>;
+
 const messageStep = z.object({
   id: z.string().regex(/^[A-Za-z0-9_-]{1,40}$/),
   at,
@@ -66,6 +79,7 @@ const questionStep = z.object({
   options: z.array(z.object({ title, next, url: url.optional() })).max(MAX_OPTIONS).default([]),
   /** Where a written answer goes. */
   next,
+  nudge,
 });
 
 const handoffStep = z.object({
@@ -90,8 +104,11 @@ const aiStep = z.object({
     .max(MAX_EXITS)
     .default([]),
   maxMessages: z.number().int().min(1).max(15).default(6),
+  /** What it has to find out before choosing, each under its own name. */
+  ask: z.array(z.string().trim().min(1).max(40)).max(MAX_ASK, `Como mucho ${MAX_ASK} datos`).default([]),
   /** Where it goes when it does not get there. Without it, to a person. */
   next,
+  nudge,
 });
 
 export const flowStepSchema = z.discriminatedUnion("type", [
@@ -108,6 +125,16 @@ export type AiStep = Extract<FlowStep, { type: "ai" }>;
 
 export function audioOf(step: FlowStep) {
   return step.type === "message" || step.type === "question" ? step.audio : undefined;
+}
+
+/** Only the boxes that wait for the person have one. */
+export function nudgeOf(step: FlowStep) {
+  return step.type === "question" || step.type === "ai" ? step.nudge : undefined;
+}
+
+/** Instagram counts bytes, with the longest name it could carry. */
+function tooLong(text: string) {
+  return new TextEncoder().encode(renderFlowText(text, LONGEST_NAME)).length > MAX_TEXT;
 }
 
 /** How a recording is written down where only text fits. */
@@ -159,6 +186,8 @@ export const flowStepsSchema = z
       const n = index + 1;
       if (nextIds(step).some((id) => !byId.has(id)))
         problem(index, `El paso ${n} lleva a un paso que ya no existe`);
+      const reminder = nudgeOf(step);
+      if (reminder && tooLong(reminder.text)) problem(index, `El recordatorio del paso ${n} es demasiado largo para Instagram`);
       if (step.type === "ai") {
         const names = step.options.map((option) => normalize(option.title));
         if (new Set(names).size !== names.length)
@@ -171,7 +200,7 @@ export const flowStepsSchema = z
       if (step.type !== "handoff" && !step.audio && !step.text)
         problem(index, step.type === "question" ? "Hay una pregunta vacía" : "Hay un mensaje vacío");
       if (audioOf(step) && buttons > 0) problem(index, `El paso ${n} es un audio: no puede llevar botones`);
-      if (!audioOf(step) && buttons === 0 && new TextEncoder().encode(longest).length > MAX_TEXT)
+      if (!audioOf(step) && buttons === 0 && tooLong(step.text))
         problem(index, `El texto del paso ${n} es demasiado largo para Instagram: los acentos y emojis cuentan más de un carácter`);
       if (buttons > 0 && longest.length > MAX_TEXT_WITH_BUTTONS)
         problem(index, `El paso ${n} tiene botones: su texto no puede pasar de ${MAX_TEXT_WITH_BUTTONS} caracteres`);

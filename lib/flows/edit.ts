@@ -11,6 +11,7 @@ import {
   MAX_EXITS,
   MAX_OPTIONS,
   MAX_STEPS,
+  nudgeOf,
   nextIds,
   reachableIds,
   type AiStep,
@@ -66,6 +67,7 @@ export function writeButtons(step: FlowStep, buttons: StepButton[]): FlowStep {
       type: "question",
       saveAs: step.type === "question" ? step.saveAs : "",
       options: buttons,
+      nudge: nudgeOf(step),
     };
   return {
     id, at, tag, text, audio, next,
@@ -104,6 +106,8 @@ function writeOutput(step: FlowStep, output: Output, next: string | null): FlowS
 export function missing(step: FlowStep): string | null {
   if (step.type === "handoff") return null;
   const buttons = readButtons(step);
+  const reminder = nudgeOf(step);
+  if (reminder && !reminder.text.trim()) return "Falta el texto del recordatorio";
   if (step.type === "ai") {
     if (!step.text.trim()) return "Falta decirle qué tiene que conseguir";
     return buttons.some((button) => !button.title.trim()) ? "Falta el nombre de una salida" : null;
@@ -160,7 +164,7 @@ export function choose(
   const id = newId();
   if (choice.do === "ai") {
     // Born with somewhere to go when it does not manage: a person.
-    const box: FlowStep = { id, at: choice.at, type: "ai", text: "", options: [], maxMessages: 6, next: person?.id ?? null };
+    const box: FlowStep = { id, at: choice.at, type: "ai", text: "", options: [], maxMessages: 6, ask: [], next: person?.id ?? null };
     return { steps: put(writeOutput(step, place, id), [box]), created: id };
   }
   const created: FlowStep =

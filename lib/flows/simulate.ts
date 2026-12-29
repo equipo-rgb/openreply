@@ -1,9 +1,11 @@
 /** Walks a flow without sending anything, for the preview in the editor. */
 import type { Decision, Line } from "@/lib/ai/think";
+import { LEVEL_NAMES } from "@/lib/contacts/interest";
 import {
   audioText,
   findStep,
   MAX_STEPS,
+  nudgeOf,
   renderFlowText,
   resolveText,
   type AiStep,
@@ -39,6 +41,12 @@ export function simulate(
   const decided = [...decisions];
   const stop = (part: Partial<Preview> = {}): Preview => ({ lines, waiting: null, thinking: null, ...part });
   const note = (text: string) => lines.push({ from: "note", text });
+  /** The reminder is part of what they would get. */
+  const wait = (box: QuestionStep | AiStep) => {
+    const nudge = nudgeOf(box);
+    if (nudge?.text) note(`Si no contesta ${nudge.after < 1000 ? "en 3 horas" : "hasta el día siguiente"}, le escribe una vez: «${renderFlowText(nudge.text, username)}»`);
+    return stop({ waiting: box });
+  };
   let step: FlowStep | undefined = steps[0];
   // Bounded even while the flow being edited still has a mistake in it.
   for (let count = 0; step && count < MAX_STEPS + replies.length + decisions.length + 1; count += 1) {
@@ -55,6 +63,10 @@ export function simulate(
         const decision = decided.shift();
         if (!decision) return stop({ thinking: box });
         if (decision.message) lines.push({ from: "account", text: decision.message });
+        const { learned, unknown, interest } = decision;
+        if (learned.length > 0) note(`Apunta: ${learned.map(({ name, value }) => `${name}, ${value}`).join(" · ")}`);
+        if (unknown) note(`No sabe contestar a «${unknown}». Te lo guarda en la página IA para que se lo expliques.`);
+        if (interest && (decision.action === "exit" || decision.action === "person")) note(`Interés: ${LEVEL_NAMES[interest.level].toLowerCase()}. ${interest.why}`);
         if (decision.warning) note(`Esto esperaría tu visto bueno. ${decision.warning}.`);
         if (decision.action === "person") {
           note(HANDED_OVER);
@@ -68,7 +80,7 @@ export function simulate(
         }
         if (decision.action === "silence") note("La IA no contesta a esto.");
         const reply = pending.shift();
-        if (reply === undefined) return stop({ waiting: box });
+        if (reply === undefined) return wait(box);
         lines.push({ from: "person", text: reply });
       }
       if (next === null && lines.at(-1)?.text === HANDED_OVER) return stop();
@@ -93,7 +105,7 @@ export function simulate(
       buttons: step.options.map(({ title, url }) => ({ title, link: url !== undefined })),
     });
     const reply = pending.shift();
-    if (reply === undefined) return stop({ waiting: step });
+    if (reply === undefined) return wait(step);
     const resolved = resolveText(step, reply);
     lines.push({ from: "person", text: resolved.value });
     step = findStep(steps, resolved.next);

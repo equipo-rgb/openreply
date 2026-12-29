@@ -1,0 +1,40 @@
+/** The contacts list as a file any spreadsheet opens. */
+import type { Contact } from "./filter";
+import { LEVEL_NAMES } from "./interest";
+
+/**
+ * People choose their own name and write what they want, and a spreadsheet runs
+ * whatever begins like a formula. The apostrophe makes it plain text.
+ */
+function cell(value: string | number) {
+  const text = String(value).replace(/\s+/g, " ").trim();
+  const safe = /^[=+\-@]/.test(text) ? `'${text}` : text;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
+
+const day = (iso: string) => iso.slice(0, 10);
+
+const COLUMNS: Array<[string, (contact: Contact) => string | number]> = [
+  ["Usuario", (contact) => contact.name ?? ""],
+  ["Perfil", (contact) => (contact.name ? `https://www.instagram.com/${encodeURIComponent(contact.name)}/` : "")],
+  ["Cuenta", (contact) => contact.accountName],
+  ["Interés", (contact) => LEVEL_NAMES[contact.interest.level]],
+  ["Por qué", (contact) => contact.interest.why],
+  ["Veces que ha contactado", (contact) => contact.times],
+  ["Recursos distintos", (contact) => contact.resources.length],
+  ["Recursos", (contact) => contact.resources.map((resource) => resource.name).join(", ")],
+  ["Enlaces abiertos", (contact) => contact.clicks],
+  ["Etiquetas", (contact) => contact.tags.join(", ")],
+  ["Qué ha contado", (contact) => contact.answers.map((answer) => `${answer.name}: ${answer.value}`).join(" | ")],
+  ["Nota", (contact) => contact.note ?? ""],
+  ["Llegó por", (contact) => contact.origin ?? ""],
+  ["Primera vez", (contact) => day(contact.firstAt)],
+  ["Última vez", (contact) => day(contact.lastAt)],
+  ["Pidió que no le escribas", (contact) => (contact.optedOut ? "Sí" : "")],
+];
+
+/** With semicolons and a mark at the front, which is how Excel in Spanish reads it. */
+export function toCsv(contacts: Contact[]): string {
+  const rows = [COLUMNS.map(([name]) => name), ...contacts.map((contact) => COLUMNS.map(([, read]) => read(contact)))];
+  return `\uFEFF${rows.map((row) => row.map(cell).join(";")).join("\r\n")}\r\n`;
+}

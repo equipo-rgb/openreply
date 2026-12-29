@@ -3,6 +3,8 @@
 /** What the AI knows, how far it can go and the answers it wants to give. */
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import AiQuestions from "@/components/ai-questions";
+import type { Question } from "@/lib/ai/questions";
 import type { AiSettingsInput, ModelId } from "@/lib/ai/settings";
 import type { Line } from "@/lib/ai/think";
 
@@ -29,9 +31,9 @@ interface Pending {
 }
 
 const MODEL_NAMES: Array<[ModelId, string]> = [
-  ["claude-haiku-5-5", "El más barato (Haiku 5.5)"],
-  ["claude-sonnet-5-6", "Equilibrado, recomendado (Sonnet 5.6)"],
-  ["claude-opus-5-6", "El más listo y el más caro (Opus 5.6)"],
+  ["claude-haiku-5-5", "Barato (Haiku 5.5)"],
+  ["claude-sonnet-5-6", "Recomendado (Sonnet 5.6)"],
+  ["claude-opus-5-6", "Más listo y más caro (Opus 5.6)"],
 ];
 const dollars = (cents: number) =>
   cents > 0 && cents < 1 ? "menos de 0,01 $" : `${(cents / 100).toLocaleString("es-ES", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} $`;
@@ -40,27 +42,37 @@ export default function AiPage() {
   const [accounts, setAccounts] = useState<AccountAi[] | null>(null);
   const [pending, setPending] = useState<Pending[]>([]);
   const [chosen, setChosen] = useState("");
-  const [tab, setTab] = useState<"approve" | "setup" | null>(null);
+  const [tab, setTab] = useState<"approve" | "questions" | "setup" | null>(null);
+  const [questions, setQuestions] = useState<Question[]>([]);
+  /** What has been written and not saved yet, account by account. */
+  const [edits, setEdits] = useState<Record<string, Partial<AiSettingsInput>>>({});
   const [error, setError] = useState<string | null>(null);
 
   const loadPending = useCallback(async () => {
-    const payload = await (await fetch("/api/ai/turns", { cache: "no-store" })).json();
-    if (payload.success) setPending(payload.data);
+    const read = async (url: string) => (await fetch(url, { cache: "no-store" })).json();
+    const [turns, asked] = await Promise.all([read("/api/ai/turns"), read("/api/ai/questions")]);
+    if (turns.success) setPending(turns.data);
+    if (asked.success) setQuestions(asked.data);
   }, []);
+  const loadAccounts = useCallback(
+    () =>
+      fetch("/api/ai/settings", { cache: "no-store" })
+        .then((response) => response.json())
+        .then((payload) => {
+          if (!payload.success) throw new Error(payload.error);
+          setAccounts(payload.data);
+        })
+        .catch(() => setError("No se ha podido cargar la IA. Recarga la página.")),
+    []
+  );
   useEffect(() => {
-    fetch("/api/ai/settings", { cache: "no-store" })
-      .then((response) => response.json())
-      .then((payload) => {
-        if (!payload.success) throw new Error(payload.error);
-        setAccounts(payload.data);
-      })
-      .catch(() => setError("No se ha podido cargar la IA. Recarga la página."));
+    void loadAccounts();
     const look = () => void loadPending().catch(() => {});
     look();
     // New proposals show up on their own while the page is open.
     const timer = window.setInterval(look, 20_000);
     return () => window.clearInterval(timer);
-  }, [loadPending]);
+  }, [loadPending, loadAccounts]);
 
   const current = accounts?.find((entry) => entry.account.id === chosen) ?? accounts?.[0];
   // Until someone picks one, it opens on whatever needs doing.
@@ -72,6 +84,7 @@ export default function AiPage() {
       </p>
       <div className="flex flex-wrap gap-2">
         <button type="button" className={`ui-button ${shown === "approve" ? "ui-button-primary" : ""}`} aria-pressed={shown === "approve"} onClick={() => setTab("approve")}>Por aprobar ({pending.length})</button>
+        <button type="button" className={`ui-button ${shown === "questions" ? "ui-button-primary" : ""}`} aria-pressed={shown === "questions"} onClick={() => setTab("questions")}>No supo contestar ({questions.length})</button>
         <button type="button" className={`ui-button ${shown === "setup" ? "ui-button-primary" : ""}`} aria-pressed={shown === "setup"} onClick={() => setTab("setup")}>Configurar</button>
       </div>
       {error && <p role="alert" className="rounded-xl border border-error/30 bg-error/10 p-4 text-sm">{error}</p>}
@@ -83,6 +96,24 @@ export default function AiPage() {
             <PendingCard key={turn.id} turn={turn} onDone={() => { setTab("approve"); setPending((list) => list.filter((other) => other.id !== turn.id)); }} />
           ))}
         </section>
+      )}
+
+      {shown === "questions" && (
+        <AiQuestions
+          questions={questions}
+          severalAccounts={(accounts?.length ?? 0) > 1}
+          onDone={(done, added) => {
+            setTab("questions");
+            setQuestions((list) => list.filter((other) => other.ids[0] !== done.ids[0]));
+            if (!added) return;
+            // Saving the form later must not undo what it has just learned.
+            setEdits((all) => {
+              const mine = all[done.accountId];
+              return mine?.faq === undefined ? all : { ...all, [done.accountId]: { ...mine, faq: `${mine.faq}\n${added}` } };
+            });
+            void loadAccounts();
+          }}
+        />
       )}
 
       {shown === "setup" && !accounts && !error && <div className="panel h-96 rounded-xl" aria-label="Cargando" />}
@@ -101,7 +132,12 @@ export default function AiPage() {
           <AccountForm
             key={current.account.id}
             data={current}
-            onSaved={(updated) => setAccounts((list) => list?.map((other) => (other.account.id === updated.account.id ? updated : other)) ?? null)}
+            edits={edits[current.account.id] ?? {}}
+            onEdits={(part) => setEdits((all) => ({ ...all, [current.account.id]: { ...all[current.account.id], ...part } }))}
+            onSaved={(updated, clean) => {
+              setAccounts((list) => list?.map((other) => (other.account.id === updated.account.id ? updated : other)) ?? null);
+              if (clean) setEdits((all) => ({ ...all, [updated.account.id]: {} }));
+            }}
           />
         </div>
       )}
@@ -149,7 +185,7 @@ function PendingCard({ turn, onDone }: { turn: Pending; onDone: () => void }) {
       </label>
       {turn.exit && <p className="text-sm">Después sigue por: <strong className="font-medium">{turn.exit}</strong></p>}
       {turn.warning && <p className="rounded-lg bg-warning/10 px-3 py-2 text-sm text-warning">{turn.warning}</p>}
-      {turn.reason && <p className="text-xs text-muted">Por qué: {turn.reason}</p>}
+      {turn.reason && <p className="text-xs text-muted">Por qué propone esto: {turn.reason}</p>}
       {error && <p role="alert" className="text-sm text-error">{error}</p>}
       <div className="grid gap-2 sm:flex sm:flex-wrap">
         <button type="button" className="ui-button ui-button-primary" disabled={busy || (!reply.trim() && !turn.exit)} onClick={() => void answer({ do: "send", reply })}>Enviar</button>
@@ -205,14 +241,25 @@ function TryResend({ account }: { account: string }) {
   );
 }
 
-function AccountForm({ data, onSaved }: { data: AccountAi; onSaved: (data: AccountAi) => void }) {
-  const [settings, setSettings] = useState(data.settings);
+function AccountForm({
+  data,
+  edits,
+  onEdits,
+  onSaved,
+}: {
+  data: AccountAi;
+  edits: Partial<AiSettingsInput>;
+  onEdits: (part: Partial<AiSettingsInput>) => void;
+  /** `clean` once what was written here is what is stored. */
+  onSaved: (data: AccountAi, clean: boolean) => void;
+}) {
+  const settings = { ...data.settings, ...edits };
   const [pasted, setPasted] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const set = (part: Partial<AiSettingsInput>) => {
     setMessage(null);
-    setSettings((current) => ({ ...current, ...part }));
+    onEdits(part);
   };
   const dirty = JSON.stringify(settings) !== JSON.stringify(data.settings);
 
@@ -227,7 +274,7 @@ function AccountForm({ data, onSaved }: { data: AccountAi; onSaved: (data: Accou
       });
       const payload = await response.json();
       if (!payload.success) throw new Error(payload.error);
-      onSaved(payload.data);
+      onSaved(payload.data, body.settings !== undefined);
       setPasted("");
       setMessage({ ok: true, text: done });
     } catch (error) {
@@ -327,7 +374,7 @@ function AccountForm({ data, onSaved }: { data: AccountAi; onSaved: (data: Accou
           <span className="text-xs text-muted">Tiene que decir que es una IA: en Europa es obligatorio avisarlo.</span>
         </label>
         <label className="flex flex-col gap-2">
-          <span className="ui-label">Qué Claude usa</span>
+          <span className="ui-label">Calidad de las respuestas</span>
           <select className="ui-field" value={settings.model} onChange={(event) => set({ model: event.target.value as ModelId })}>
             {MODEL_NAMES.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
           </select>

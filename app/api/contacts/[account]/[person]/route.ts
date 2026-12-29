@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { tagSchema } from "@/lib/contacts/filter";
+import { LEVELS } from "@/lib/contacts/interest";
 import { listContacts, readHistory, savePerson } from "@/lib/contacts/store";
 import { knownTags } from "@/lib/flows/tags";
 import { firstProblem } from "@/lib/flows/store";
@@ -31,6 +32,7 @@ export async function GET(_request: NextRequest, params: Params) {
 
 const saveSchema = z.object({
   tags: z.array(tagSchema).max(20, "Como mucho 20 etiquetas").transform((tags) => [...new Set(tags)]).optional(),
+  interest: z.enum(LEVELS).nullable().optional(),
   note: z.string().trim().max(2000, "La nota es demasiado larga").transform((note) => note || null).optional(),
 });
 
@@ -43,5 +45,5 @@ export async function PATCH(request: NextRequest, params: Params) {
   const contact = await find(context.workspaceId, params);
   if (!contact) return fail("No hay nadie con esos datos", 404);
   await savePerson(contact.accountId, contact.id, parsed.data);
-  return NextResponse.json({ success: true });
+  return NextResponse.json({ success: true, data: { contact: await find(context.workspaceId, params) } });
 }

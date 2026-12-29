@@ -22,7 +22,7 @@ import { createContext, use, useEffect, useRef, useState } from "react";
 import { describeStep } from "@/components/flow-forms";
 import { formatSeconds } from "@/components/audio-field";
 import type { FlowDraft } from "@/components/flow-editor";
-import { audioOf, findStep, MAX_STEPS, reachableIds, type FlowStep } from "@/lib/flows/definition";
+import { audioOf, findStep, MAX_STEPS, nudgeOf, reachableIds, type FlowStep } from "@/lib/flows/definition";
 import {
   arrange,
   CARD_WIDTH,
@@ -442,6 +442,7 @@ function StepBox({ id, selected }: NodeProps) {
           {!audio?.id && (step.text || step.type !== "handoff") && (
             <p className={`line-clamp-6 whitespace-pre-wrap break-words rounded-xl bg-surface-hover px-3 py-2 ${step.text ? "" : "text-muted"}`}>{(audio ? "" : step.text.replaceAll("{username}", "(su usuario)")) || (step.type === "ai" ? "Toca para decirle qué tiene que conseguir" : audio ? "Falta grabarlo. Toca aquí" : "Toca para escribir el mensaje")}</p>
           )}
+          {step.type === "ai" && step.ask.length > 0 && <p className="line-clamp-3 break-words text-xs text-muted">Averigua: <span className="text-foreground">{step.ask.join(", ")}</span></p>}
           {step.type === "ai" && buttons.length > 0 && <p className="text-xs text-muted">La IA elige una de estas salidas:</p>}
           {buttons.map((button, index) => (
             <div key={index} className="relative -mr-3 pr-3">
@@ -451,6 +452,7 @@ function StepBox({ id, selected }: NodeProps) {
           ))}
         </div>
         {step.type === "handoff" && <p className="mt-2 text-xs text-muted">Te llega un aviso a Slack y sigues tú.</p>}
+        {nudgeOf(step) && <p className="mt-2 text-xs text-muted">⏰ Si no contesta, se lo recuerda una vez</p>}
         {step.tag && <p className="mt-2 truncate text-xs text-muted">Pone la etiqueta <strong className="font-medium text-foreground">{step.tag}</strong></p>}
         {buttons.length < maxButtons(step) && (
           <button type="button" className={`nodrag mt-2 min-h-9 w-full rounded-lg border border-dashed text-xs hover:bg-surface-hover ${origin === `${id}:add` ? "border-accent text-accent" : "border-[var(--ui-faint)]"}`} onClick={(event) => { event.stopPropagation(); open(id, "add", event.currentTarget); }}>

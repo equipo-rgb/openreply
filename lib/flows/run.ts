@@ -50,6 +50,7 @@ import {
   type Resolved,
 } from "./definition";
 import { HUMAN_PAUSE_MS, noteAutomaticAudio } from "./human-reply";
+import { trackButtons } from "./links";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -59,6 +60,8 @@ export const WINDOW_MS = 24 * HOUR;
 const REPEAT_MS = 60_000;
 /** A conversation nobody asked for by its word does not come back before this. */
 export const UNASKED_MS = 30 * 24 * HOUR;
+/** Someone talking to the AI can take days to come back, and it picks up the thread. */
+export const AI_MEMORY_MS = 7 * 24 * HOUR;
 /** A run still marked as sending after this lost its worker: retries are long over. */
 const ORPHAN_MS = HOUR;
 /** When to look again whether someone who wrote has started following. */
@@ -142,6 +145,13 @@ export function openRun(tx: Tx, accountId: string, contactId: string, now: Date)
     },
     orderBy: { createdAt: "desc" },
   });
+}
+
+/** Left waiting in an AI box for more than a day, but not for good. */
+function isAsleep(run: FlowRun & { flow: { isActive: boolean } }, now: Date) {
+  if ((run.status !== "WAITING" && run.status !== "EXPIRED") || !run.flow.isActive) return false;
+  if (now.getTime() - run.updatedAt.getTime() >= AI_MEMORY_MS) return false;
+  return findStep(parseSteps(run.steps) ?? [], run.stepId)?.type === "ai";
 }
 
 export async function start(
@@ -262,6 +272,7 @@ export async function handleFlowMessage(
     const latest = await tx.flowRun.findFirst({
       where: { instagramAccountId: accountId, contactId },
       orderBy: { createdAt: "desc" },
+      include: { flow: { select: { isActive: true } } },
     });
     if (latest && readAnswers(latest.answers).some((given) => given.inputId === inputId))
       return HANDLED;
@@ -271,8 +282,8 @@ export async function handleFlowMessage(
       create: { instagramAccountId: accountId, contactId, lastInboundAt: now },
       update: { lastInboundAt: now },
     });
-    const open = await openRun(tx, accountId, contactId, now);
-    const waiting = open?.status === "WAITING" ? open : null;
+    const open = (await openRun(tx, accountId, contactId, now)) ?? (latest && isAsleep(latest, now) ? latest : null);
+    const waiting = open?.status !== "ACTIVE" ? open : null;
     const steps = waiting ? parseSteps(waiting.steps) : null;
     const step = steps ? findStep(steps, waiting?.stepId) : undefined;
     // Written before the question went out, so it cannot be its answer. Happens
@@ -344,7 +355,7 @@ export async function handleFlowMessage(
       if (await forCampaign()) return IGNORE;
       const turn = await openTurn(tx, waiting, step.id, { id: inputId, text: text.trim().slice(0, 2000), at: now.toISOString() });
       if (!turn) return HANDLED;
-      await tx.flowRun.update({ where: { id: waiting.id }, data: { lastInputId: inputId } });
+      await tx.flowRun.update({ where: { id: waiting.id }, data: { status: "WAITING", lastInputId: inputId } });
       return { kind: "turn", turn };
     }
     // 6. The answer to a question.
@@ -672,14 +683,16 @@ async function deliver({
       return sendDirectMessageAudio({ ...to, url });
     });
   }
+  const links = step.type === "message" ? await trackButtons(run, step.id, step.links) : [];
+  const options = step.type === "question" ? await trackButtons(run, step.id, step.options) : [];
   return sendOnce(run, context, text, (to) =>
-    step.type === "message" && step.links.length > 0
-      ? sendDirectMessageWithLinkButton({ ...to, text, buttons: step.links })
-      : step.type === "question" && step.options.length > 0
+    links.length > 0
+      ? sendDirectMessageWithLinkButton({ ...to, text, buttons: links })
+      : options.length > 0
         ? sendDirectMessageWithReplyButtons({
             ...to,
             text,
-            buttons: step.options.map((option, index) =>
+            buttons: options.map((option, index) =>
               option.url
                 ? { title: option.title, url: option.url }
                 : { title: option.title, payload: buildPayload(run.id, step.id, index) }
@@ -694,9 +707,9 @@ export async function sendOnce(
   run: RunWithAccount,
   context: InstagramContext,
   text: string,
-  send: (to: Recipient) => Promise<{ message_id?: string }>
+  send: (to: Recipient) => Promise<{ message_id?: string }>,
+  id = `${run.id}:${run.position}`
 ) {
-  const id = `${run.id}:${run.position}`;
   const { workspaceId } = run.instagramAccount;
   // Before writing the send down: if this fails, nothing says it went out.
   const usage = await reserveWorkspaceDMSend(workspaceId);

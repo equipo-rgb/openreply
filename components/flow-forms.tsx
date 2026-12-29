@@ -8,6 +8,7 @@ import AudioField from "@/components/audio-field";
 import type { FlowDraft } from "@/components/flow-editor";
 import KeywordInput from "@/components/keyword-input";
 import {
+  MAX_ASK,
   MAX_BUTTON_TITLE,
   MAX_EXITS,
   MAX_OPTIONS,
@@ -15,10 +16,12 @@ import {
   MAX_TEXT,
   MAX_TEXT_WITH_BUTTONS,
   MAX_TRANSCRIPT,
+  NUDGE_WAITS,
   audioOf,
   findStep,
   type AiStep,
   type FlowStep,
+  type Nudge,
 } from "@/lib/flows/definition";
 import {
   hasAnswers,
@@ -237,6 +240,81 @@ function TagField({ step, tags, onChange }: Pick<StepFormProps<FlowStep>, "step"
   );
 }
 
+const NUDGE_EXAMPLE = "Oye {username}, te quedaste a medias. Si quieres seguimos, y si ahora no te viene bien no pasa nada";
+
+function NudgeField({ nudge, onChange }: { nudge: Nudge | undefined; onChange: (nudge: Nudge | undefined) => void }) {
+  return (
+    <div className="space-y-3">
+      <label className="flex flex-col gap-2">
+        <span className="ui-label">Si deja de contestar</span>
+        <select
+          className="ui-field"
+          value={nudge?.after ?? 0}
+          onChange={(event) => {
+            const after = NUDGE_WAITS.find((minutes) => minutes === Number(event.target.value));
+            onChange(after && { after, text: nudge?.text ?? NUDGE_EXAMPLE });
+          }}
+        >
+          <option value={0}>No hacer nada</option>
+          <option value={NUDGE_WAITS[0]}>Recordárselo a las 3 horas</option>
+          <option value={NUDGE_WAITS[1]}>Recordárselo al día siguiente</option>
+        </select>
+      </label>
+      {nudge && (
+        <label className="flex flex-col gap-2">
+          <span className="ui-label">Qué le escribe</span>
+          <textarea className="ui-field field-sizing-content" rows={2} maxLength={MAX_TEXT} value={nudge.text} onChange={(event) => onChange({ ...nudge, text: event.target.value })} />
+          <span className="text-xs text-muted">Una sola vez por conversación y nunca de noche.</span>
+        </label>
+      )}
+    </div>
+  );
+}
+
+const ASK_IDEAS = ["A qué se dedica", "Qué quiere conseguir", "Qué ha probado ya", "Cuántos son en el equipo"];
+
+function AskField({ step, onChange }: { step: AiStep; onChange: (step: AiStep) => void }) {
+  const [text, setText] = useState("");
+  const full = step.ask.length >= MAX_ASK;
+  const add = (name: string) => {
+    const clean = name.trim();
+    setText("");
+    if (!clean || full || step.ask.some((other) => other.toLowerCase() === clean.toLowerCase())) return;
+    const ask = [...step.ask, clean];
+    // One question at a time: it needs a message for each and some to spare.
+    onChange({ ...step, ask, maxMessages: Math.min(15, Math.max(step.maxMessages, ask.length + 3)) });
+  };
+  const chip = "min-h-11 rounded-full px-4 text-left text-sm";
+  return (
+    <div className="space-y-3">
+      <h3 className="ui-label">Datos que tiene que averiguar (opcional)</h3>
+      {step.ask.length > 0 && (
+        <ul className="flex flex-wrap gap-2">
+          {step.ask.map((name) => (
+            <li key={name}>
+              <button type="button" className={`${chip} bg-accent/10 font-medium text-accent hover:bg-accent/20`} aria-label={`Quitar ${name}`} onClick={() => onChange({ ...step, ask: step.ask.filter((other) => other !== name) })}>{name} <span aria-hidden="true">✕</span></button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {!full && (
+        <>
+          <div className="flex flex-wrap gap-2">
+            {ASK_IDEAS.filter((name) => !step.ask.includes(name)).map((name) => (
+              <button key={name} type="button" className={`${chip} border border-dashed border-[var(--ui-faint)] hover:bg-surface-hover`} onClick={() => add(name)}><span aria-hidden="true">+</span> {name}</button>
+            ))}
+          </div>
+          <div className="flex gap-2">
+            <input className="ui-field" aria-label="Otro dato que averiguar" placeholder="Otro dato" maxLength={40} value={text} onChange={(event) => setText(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); add(text); } }} />
+            <button type="button" className="ui-button shrink-0" disabled={!text.trim()} onClick={() => add(text)}>Añadir</button>
+          </div>
+        </>
+      )}
+      <p className="text-xs text-muted">Los pregunta de uno en uno, como en una charla, y los guarda en la ficha de la persona. Si ya los sabe, no los vuelve a preguntar.</p>
+    </div>
+  );
+}
+
 function AiForm({ step, steps, onChange, onChoose }: StepFormProps<AiStep>) {
   const goalId = useId();
   const set = (index: number, title: string) =>
@@ -249,6 +327,7 @@ function AiForm({ step, steps, onChange, onChoose }: StepFormProps<AiStep>) {
         <textarea id={goalId} className="ui-field min-h-28 field-sizing-content" rows={4} maxLength={1500} placeholder="Averigua si quiere aprender por su cuenta o si tiene una empresa, y qué quiere automatizar." value={step.text} onChange={(event) => onChange({ ...step, text: event.target.value })} />
         <p className="text-xs text-muted">Esto solo lo lee la IA. La persona no lo ve.</p>
       </div>
+      <AskField step={step} onChange={onChange} />
       <div className="space-y-3">
         <h3 className="ui-label">Salidas: por dónde puede seguir</h3>
         {step.options.map((option, index) => (
@@ -279,6 +358,7 @@ function AiForm({ step, steps, onChange, onChoose }: StepFormProps<AiStep>) {
         endLabel="Te toca a ti, sin decirle nada"
         onChoose={(choice) => onChoose("next", choice)}
       />
+      <NudgeField nudge={step.nudge} onChange={(nudge) => onChange({ ...step, nudge })} />
     </>
   );
 }
@@ -358,10 +438,13 @@ function MessageForm({ step, steps, onChange, onChoose }: StepFormProps<Exclude<
             </label>
           )}
           {waits && (
-            <label className="flex flex-col gap-2">
-              <span className="ui-label">Apuntar lo que conteste como (opcional)</span>
-              <input className="ui-field" maxLength={40} placeholder="Qué busca" value={step.saveAs} onChange={(event) => onChange({ ...step, saveAs: event.target.value })} />
-            </label>
+            <>
+              <label className="flex flex-col gap-2">
+                <span className="ui-label">Apuntar lo que conteste como (opcional)</span>
+                <input className="ui-field" maxLength={40} placeholder="Qué busca" value={step.saveAs} onChange={(event) => onChange({ ...step, saveAs: event.target.value })} />
+              </label>
+              <NudgeField nudge={step.nudge} onChange={(nudge) => onChange({ ...step, nudge })} />
+            </>
           )}
         </>
       )}

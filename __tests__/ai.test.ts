@@ -10,7 +10,7 @@ import { textoPropuestas } from "../lib/vigilancia/conversaciones";
 const box: AiStep = {
   id: "ia", type: "ai", text: "Averigua si quiere aprender o tiene empresa",
   options: [{ title: "Quiere aprender", next: "curso" }, { title: "Tiene empresa", next: "yo" }],
-  maxMessages: 2, next: "yo",
+  maxMessages: 2, ask: [], next: "yo",
 };
 const STEPS: FlowStep[] = [
   box,
@@ -18,7 +18,7 @@ const STEPS: FlowStep[] = [
   { id: "yo", type: "handoff", text: "Te leo" },
 ];
 const says = (part: Partial<Decision>): Decision =>
-  ({ action: "reply", exit: null, message: "¿Y a qué te dedicas?", learned: [], tags: [], reason: "", warning: null, ...part });
+  ({ action: "reply", exit: null, message: "¿Y a qué te dedicas?", learned: [], tags: [], reason: "", interest: null, unknown: null, warning: null, ...part });
 
 describe("the AI box", () => {
   it("is valid, leads to its exits and survives being read back", () => {
@@ -48,7 +48,7 @@ describe("the AI box", () => {
 
 describe("what the AI may say", () => {
   const knowledge = { model: "claude-sonnet-5-6" as const, about: "El curso cuesta 1.200 € y dura 4 semanas", faq: "", voice: "", never: "" };
-  const answer = { action: "reply" as const, exit: 0, message: "Hola", learned: [], tags: [], reason: "" };
+  const answer = { action: "reply" as const, exit: 0, message: "Hola", learned: [], tags: [], reason: "", interest: { level: "no se sabe" as const, why: "" }, unknown: "" };
   it("holds back links, e-mails and amounts nobody told it", () => {
     expect(findProblem("Mira https://otra.test", "reply", "")).toContain("enlace");
     expect(findProblem("Entra en desarrollosconia.com", "reply", "")).toContain("enlace");
@@ -146,8 +146,9 @@ describe("trying the AI out", () => {
 
 describe("contacts", () => {
   const person = (part: Partial<Contact>): Contact => ({
-    accountId: "a1", accountName: "cuentaprueba", id: "1", name: "laura", resources: [], asked: 0, clicks: 0,
-    answers: [], tags: [], note: null, waiting: false, optedOut: false, lastAt: "2026-12-01T00:00:00.000Z", ...part,
+    accountId: "a1", accountName: "cuentaprueba", id: "1", name: "laura", resources: [], asked: 0, times: part.asked ?? 0, clicks: 0,
+    interest: { level: "LOW", why: "", from: "signs" }, answers: [], tags: [], note: null, waiting: false, optedOut: false, origin: null,
+    firstAt: "2026-12-01T00:00:00.000Z", lastAt: "2026-12-01T00:00:00.000Z", openUntil: null, handAt: null, ...part,
   });
   const resource = (id: string, times = 1) => ({ id, name: id, times });
   const people = [

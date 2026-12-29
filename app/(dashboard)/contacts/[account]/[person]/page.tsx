@@ -4,7 +4,9 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import InterestBadge from "@/components/interest-badge";
 import type { Contact } from "@/lib/contacts/filter";
+import { LEVEL_NAMES, LEVELS, type Interest } from "@/lib/contacts/interest";
 import type { Moment } from "@/lib/contacts/store";
 
 /** A chat: what they write on one side, what they get on the other. */
@@ -15,6 +17,9 @@ const LOOK: Record<Moment["kind"], string> = {
   sent: "self-end rounded-2xl bg-accent/15",
   failed: "self-center rounded-xl bg-error/10 text-center text-error",
 };
+
+const AUTHOR = { ai: "La IA", auto: "Automático" };
+const day = (iso: string) => new Date(iso).toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" });
 
 export default function ContactPage() {
   const { account, person } = useParams<{ account: string; person: string }>();
@@ -46,7 +51,7 @@ export default function ContactPage() {
     return () => window.clearTimeout(timer);
   }, [load]);
 
-  async function save(part: { tags?: string[]; note?: string }) {
+  async function save(part: { tags?: string[]; note?: string; interest?: Interest | null }) {
     setSaved(false);
     setError(null);
     try {
@@ -57,10 +62,7 @@ export default function ContactPage() {
       });
       const payload = await response.json();
       if (!payload.success) throw new Error(payload.error);
-      setData((current) => current && {
-        ...current,
-        contact: { ...current.contact, ...(part.tags ? { tags: part.tags } : { note: part.note?.trim() || null }) },
-      });
+      setData((current) => current && { ...current, contact: payload.data.contact });
       setSaved(true);
     } catch {
       setError("No se ha podido guardar. Vuelve a intentarlo.");
@@ -84,9 +86,15 @@ export default function ContactPage() {
       {alert}
       <div className="flex flex-wrap items-center gap-3">
         <h2 className="min-w-0 break-all text-xl font-semibold">{contact.name ? `@${contact.name}` : "Sin nombre visible"}</h2>
+        <InterestBadge level={contact.interest.level} />
         {contact.waiting && <span className="rounded-full bg-warning/10 px-2.5 py-1 text-xs font-medium text-warning">Te toca contestar</span>}
         {contact.optedOut && <span className="rounded-full bg-error/10 px-2.5 py-1 text-xs font-medium text-error">Pidió que no le escribas</span>}
-        {contact.name && <a className="ui-button" href={`https://www.instagram.com/${encodeURIComponent(contact.name)}/`} target="_blank" rel="noreferrer">Ver en Instagram</a>}
+        {contact.name && (
+          <>
+            {!contact.optedOut && <a className="ui-button ui-button-primary" href={`https://ig.me/m/${encodeURIComponent(contact.name)}`} target="_blank" rel="noreferrer">Escribirle en Instagram</a>}
+            <a className="ui-button" href={`https://www.instagram.com/${encodeURIComponent(contact.name)}/`} target="_blank" rel="noreferrer">Ver su perfil</a>
+          </>
+        )}
       </div>
 
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
@@ -98,13 +106,47 @@ export default function ContactPage() {
               <li key={index} className={`max-w-[85%] px-4 py-2 text-sm ${LOOK[moment.kind]}`}>
                 {(moment.kind === "said" || moment.kind === "sent") && <span className="sr-only">{moment.kind === "said" ? "Escribió: " : "Le llegó: "}</span>}
                 <p className="whitespace-pre-wrap break-words">{moment.text}</p>
-                <time className="mt-1 block text-xs text-muted" dateTime={moment.at}>{new Date(moment.at).toLocaleString("es-ES", { dateStyle: "medium", timeStyle: "short" })}</time>
+                <time className="mt-1 block text-xs text-muted" dateTime={moment.at}>{moment.by && `${AUTHOR[moment.by]} · `}{new Date(moment.at).toLocaleString("es-ES", { dateStyle: "medium", timeStyle: "short" })}</time>
               </li>
             ))}
           </ol>
         </section>
 
         <div className="space-y-4">
+          <section className="panel space-y-3 rounded-xl p-5">
+            <h3 className="text-base font-medium">Cuánto interés tiene</h3>
+            <p className="text-sm text-muted">{contact.interest.from === "ai" && "Según la IA: "}{contact.interest.why}</p>
+            <div className="grid grid-cols-3 gap-2">
+              {LEVELS.map((level) => {
+                const chosen = contact.interest.level === level;
+                return <button key={level} type="button" aria-pressed={chosen} className={`ui-button px-2 ${chosen ? "ui-button-primary" : ""}`} onClick={() => void save({ interest: level })}>{LEVEL_NAMES[level]}</button>;
+              })}
+            </div>
+            {contact.interest.from === "owner"
+              ? <button type="button" className="min-h-11 text-sm font-medium text-accent underline" onClick={() => void save({ interest: null })}>Que se calcule solo</button>
+              : <p className="text-xs text-muted">Se calcula solo. Si no estás de acuerdo, ponlo tú.</p>}
+          </section>
+
+          <section className="panel rounded-xl p-5">
+            <h3 className="mb-3 text-base font-medium">En resumen</h3>
+            <dl className="space-y-2 text-sm">
+              {([
+                ["Ha contactado", contact.times === 1 ? "1 vez" : `${contact.times} veces`],
+                ["Primera vez", contact.firstAt && day(contact.firstAt)],
+                ["Llegó por", contact.origin],
+                ["Última vez", contact.lastAt && day(contact.lastAt)],
+                ["Le escribiste tú", contact.handAt && day(contact.handAt)],
+              ] as const).map(([name, value]) => value && (
+                <div key={name} className="flex justify-between gap-3"><dt className="shrink-0 text-muted">{name}</dt><dd className="min-w-0 break-words text-right">{value}</dd></div>
+              ))}
+            </dl>
+            <p className="mt-3 border-t border-border pt-3 text-xs text-muted">
+              {contact.openUntil
+                ? `OpenReply todavía le puede escribir solo, hasta el ${new Date(contact.openUntil).toLocaleString("es-ES", { weekday: "long", hour: "2-digit", minute: "2-digit" })}.`
+                : "OpenReply ya no le puede escribir solo: Instagram da 24 horas desde su último mensaje. Tú a mano sí."}
+            </p>
+          </section>
+
           <section className="panel space-y-3 rounded-xl p-5">
             <h3 className="text-base font-medium">Etiquetas</h3>
             {contact.tags.length > 0 && (

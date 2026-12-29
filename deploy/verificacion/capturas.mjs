@@ -63,6 +63,10 @@ await Promise.all(
     const ajustes = await dentro.newPage();
     await ajustes.setViewportSize({ width: viewport.width, height: 3200 });
     await ajustes.goto(`${BASE}/ai`, { waitUntil: "load" });
+    await ajustes.getByRole("button", { name: /^No supo contestar/ }).click({ timeout: 15_000 });
+    await ajustes.getByText("¿Se puede pagar a plazos?").first().waitFor({ timeout: 15_000 });
+    await ajustes.waitForTimeout(500);
+    await ajustes.screenshot({ path: `${carpeta}/${tam}-ia-no-supo.png` });
     await ajustes.getByRole("button", { name: "Configurar" }).click({ timeout: 15_000 });
     await ajustes.getByText("1. Conéctala con Claude").waitFor({ timeout: 15_000 });
     await ajustes.waitForTimeout(500);
@@ -84,6 +88,9 @@ await Promise.all(
     await pagina.waitForTimeout(1500);
     if (consultas) errores.push(`${tam}: abrir la conversación ya gasta IA`);
     if (tam === "escritorio") {
+      await pagina.getByRole("button", { name: "Resultados", exact: true }).click();
+      await pagina.waitForTimeout(500);
+      await pagina.screenshot({ path: `${carpeta}/${tam}-resultados.png` });
       await pagina.getByText("Averigua si quiere aprender o si tiene una empresa").first().click();
       await pagina.getByLabel("Qué tiene que conseguir").waitFor();
       await pagina.waitForTimeout(500);

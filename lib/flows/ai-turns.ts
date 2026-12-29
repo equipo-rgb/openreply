@@ -16,9 +16,11 @@ import { avisarPropuestas } from "@/lib/vigilancia/conversaciones";
 import { readNotes, tellApart } from "@/lib/voice/notes";
 import { queueTurn, readSaid } from "./ai-queue";
 import { findStep, openingLine, parseSteps, type AiStep } from "./definition";
+import { whatTheyTold } from "./known";
 import { knownTags } from "./tags";
 import {
   advanceOrFail,
+  AI_MEMORY_MS,
   connect,
   decide,
   handOver,
@@ -29,8 +31,6 @@ import {
   type FlowAnswer,
 } from "./run";
 
-/** How far back the AI remembers someone. */
-const MEMORY_MS = 7 * 24 * 60 * 60 * 1000;
 /** A turn still "thinking" after this lost its worker. */
 const STUCK_MS = 10 * 60_000;
 /** Why it stops when the owner prefers to answer. */
@@ -45,7 +45,7 @@ const learnedOf = (turn: AiTurn) =>
 /** Everything said lately with this person, in order. */
 export async function readConversation(instagramAccountId: string, contactId: string): Promise<Line[]> {
   const runs = await prisma.flowRun.findMany({
-    where: { instagramAccountId, contactId, updatedAt: { gt: new Date(Date.now() - MEMORY_MS) } },
+    where: { instagramAccountId, contactId, updatedAt: { gt: new Date(Date.now() - AI_MEMORY_MS) } },
     include: {
       flow: { select: { trigger: true, keywords: true } },
       sends: { where: { status: { in: ["SENT", "UNCONFIRMED"] } } },
@@ -133,9 +133,28 @@ export async function handleAiTurn({ turnId, lastAttempt }: { turnId: string; la
     },
   });
   if (saved.count === 0) return;
+  await noteDown(turn, decision);
   if (review) return avisarPropuestas();
   const fresh = await prisma.aiTurn.findUniqueOrThrow({ where: { id: turn.id }, include: withRun });
   await carryOut(fresh, lastAttempt);
+}
+
+/** What the owner gets out of it, whether the answer itself goes out or not. */
+async function noteDown({ instagramAccountId, contactId, run }: Turn, { interest, unknown }: Decision) {
+  try {
+    if (interest)
+      await prisma.flowContact.updateMany({
+        where: { instagramAccountId, contactId },
+        data: { aiInterest: interest.level, aiInterestWhy: interest.why || null, aiInterestAt: new Date() },
+      });
+    if (!unknown) return;
+    const again = { instagramAccountId, contactId, text: unknown, closedAt: null };
+    if ((await prisma.openQuestion.count({ where: again })) === 0)
+      await prisma.openQuestion.create({ data: { ...again, contactName: run.contactName } });
+  } catch (error) {
+    // The person is waiting for the answer, not for these notes.
+    console.warn("[AI] Could not note down what it found out:", String(error));
+  }
 }
 
 /** False once the person left the box, stopped it or someone took over. */
@@ -172,6 +191,11 @@ async function consider(turn: Turn, step: AiStep): Promise<{ decision: Decision;
   if (recent.length >= settings.maxPerPersonDay)
     throw new NoAnswer("Ha llegado al máximo de mensajes por persona de hoy", true);
 
+  const earlier = await prisma.flowRun.findMany({
+    where: { instagramAccountId, contactId },
+    orderBy: { createdAt: "asc" },
+    select: { answers: true },
+  });
   const decision = await think({
     connection,
     username: run.instagramAccount.username,
@@ -180,6 +204,7 @@ async function consider(turn: Turn, step: AiStep): Promise<{ decision: Decision;
     tags: await knownTags(instagramAccountId),
     lines: await readConversation(instagramAccountId, contactId),
     resources: await resourcesOf(instagramAccountId, contactId),
+    known: whatTheyTold(earlier.flatMap((other) => readAnswers(other.answers))).slice(-20),
     person: run.contactName,
     onCost: (cost) => recordSpend(instagramAccountId, cost),
   });
@@ -213,6 +238,8 @@ function giveUp(turn: Turn, step: AiStep, reason: string): Decision {
     learned: [],
     tags: [],
     reason,
+    interest: null,
+    unknown: null,
     warning: null,
   };
 }

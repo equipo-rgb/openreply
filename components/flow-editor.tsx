@@ -214,7 +214,7 @@ export default function FlowEditor({
       <div className="flex flex-wrap items-center gap-3">
         <input className="ui-field min-w-40 flex-1 text-base font-medium" aria-label="Nombre de la conversación" value={draft.name} maxLength={100} placeholder="Nombre (opcional)" onChange={(event) => change({ name: event.target.value })} />
         {toolbar}
-        {people && wide && <button type="button" className="ui-button" aria-pressed={panel === "people"} onClick={() => setPanel(panel === "people" ? null : "people")}>Personas</button>}
+        {people && wide && <button type="button" className="ui-button" aria-pressed={panel === "people"} onClick={() => setPanel(panel === "people" ? null : "people")}>Resultados</button>}
         {wide ? (
           <button type="button" className="ui-button" aria-pressed={panel === "try"} onClick={() => { setTrial(NEW_TRIAL); setPanel(panel === "try" ? null : "try"); }}>Probar</button>
         ) : (
@@ -243,7 +243,7 @@ export default function FlowEditor({
           {panel && (
             <aside className="absolute inset-y-3 right-3 flex w-[340px] flex-col rounded-xl border border-border-hover bg-surface shadow-2xl">
               <div className="flex items-center justify-between gap-3 border-b border-border py-2 pl-4 pr-2">
-                <h2 className="text-base font-medium">{panel === "edit" ? (chosen ? stepName(draft.steps, chosen.id) : "Cuándo empieza") : panel === "try" ? "Probar" : "Personas"}</h2>
+                <h2 className="text-base font-medium">{panel === "edit" ? (chosen ? stepName(draft.steps, chosen.id) : "Cuándo empieza") : panel === "try" ? "Probar" : "Resultados"}</h2>
                 <button type="button" className="min-h-11 rounded-lg px-3 text-sm font-medium hover:bg-surface-hover" onClick={() => setPanel(null)}>{panel === "edit" ? "Listo" : "Cerrar"}</button>
               </div>
               <div className="min-h-0 flex-1 overflow-y-auto p-4">

@@ -8,7 +8,9 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
-import type { AiStep } from "@/lib/flows/definition";
+import type { Interest } from "@/lib/contacts/interest";
+import { normalize, type AiStep } from "@/lib/flows/definition";
+import type { Known } from "@/lib/flows/known";
 import { claudeFor, isNotAllowed, type Connection } from "./claude";
 import { MODELS, type AiSettingsInput, type ModelId } from "./settings";
 
@@ -19,7 +21,14 @@ const answerSchema = z.object({
   learned: z.array(z.object({ name: z.string(), value: z.string() })),
   tags: z.array(z.string()),
   reason: z.string().describe("Por qué, en una frase corta y en español."),
+  interest: z.object({
+    level: z.enum(["alto", "medio", "bajo", "no se sabe"]),
+    why: z.string().describe("En qué se nota, en una frase corta."),
+  }),
+  unknown: z.string().describe("Lo que ha preguntado y no sabes contestar, escrito como pregunta general. Vacío si no hay nada."),
 });
+
+const INTEREST: Record<string, Interest> = { alto: "HIGH", medio: "MEDIUM", bajo: "LOW" };
 
 export interface Decision {
   action: "reply" | "exit" | "person" | "silence";
@@ -28,6 +37,10 @@ export interface Decision {
   learned: Array<{ name: string; value: string }>;
   tags: string[];
   reason: string;
+  /** How interested the person seems, once there is something to go by. */
+  interest: { level: Interest; why: string } | null;
+  /** What it was asked and had no answer for. */
+  unknown: string | null;
   /** Why someone should look at it before it goes out. */
   warning: string | null;
 }
@@ -69,13 +82,21 @@ Cómo escribes:
 - Sin listas, sin asteriscos, sin guiones largos y sin frases de anuncio. Un emoji como mucho.
 
 Además, en learned apuntas lo que haya contado de sí misma y sirva para atenderla (por ejemplo nombre «Negocio», valor «clínica dental»), solo si lo ha dicho ella. En tags pones etiquetas de la lista que te den, solo si están claras.
+En interest dices cuánto le interesa de verdad lo que ofrece la cuenta, por lo que ha escrito ella: alto si pregunta cómo empezar, cuenta un problema concreto que quiere resolver o pide que la llamen; medio si le interesa el tema pero no concreta; bajo si solo quería algo gratis o contesta por contestar; no se sabe si aún no ha contado nada.
+En unknown pones la pregunta de su último mensaje que no puedes contestar con lo que sabes, en general y sin datos suyos (por ejemplo «¿Se puede pagar a plazos?»). Solo preguntas sobre la cuenta o lo que ofrece. Si no hay ninguna, vacío.
 ${part("quien_es", knowledge.about)}${part("preguntas_frecuentes", knowledge.faq)}${part("como_habla", knowledge.voice)}${part("nunca", knowledge.never)}`;
 }
 
-export function task(step: Pick<AiStep, "text" | "options">, tags: string[]): string {
+type Task = Pick<AiStep, "text" | "options" | "ask">;
+
+export function task(step: Task, tags: string[]): string {
+  const ask = step.ask.length
+    ? `\n\nDatos que tienes que averiguar antes de elegir una salida: ${step.ask.join(", ")}.
+Pregúntalos de uno en uno, hilando con lo que te vaya contando, como en una charla y no como un formulario. Apunta cada uno en learned con ese mismo nombre. No preguntes lo que ya se sabe o ya ha dicho. Si no quiere contar alguno, o pide ir directo, sigue sin él.`
+    : "";
   const exits = step.options.map((option, index) => `${index + 1}. ${option.title}`).join("\n");
   return `Lo que tienes que conseguir en esta conversación:
-${step.text}
+${step.text}${ask}
 
 Salidas:
 ${exits || "Ninguna. Conversa y, si hace falta, elige person."}
@@ -87,7 +108,7 @@ Etiquetas que puedes poner: ${tags.length ? tags.join(", ") : "ninguna"}.`;
 export const clean = (text: string) => text.replace(/</g, "‹").replace(/>/g, "›");
 
 /** The conversation as data: what someone writes must never read as a rule. */
-export function transcript(lines: Line[], username: string | null, resources: string[] = []): string {
+export function transcript(lines: Line[], username: string | null, resources: string[] = [], known: Known[] = []): string {
   const body = lines
     .slice(-40)
     .map((line) => {
@@ -97,7 +118,8 @@ export function transcript(lines: Line[], username: string | null, resources: st
     .join("\n");
   const last = lines.at(-1);
   const had = resources.length ? `Recursos que ya le ha mandado la cuenta: ${clean(resources.join(", "))}\n\n` : "";
-  return `${had}Conversación hasta ahora${username ? ` con @${clean(username)}` : ""}:
+  const told = known.length ? `Lo que ya se sabe de esta persona, por lo que ha contado antes: ${clean(known.map(({ name, value }) => `${name}: ${value}`).join("; "))}\n\n` : "";
+  return `${had}${told}Conversación hasta ahora${username ? ` con @${clean(username)}` : ""}:
 ${body || "(Todavía no se ha dicho nada.)"}
 
 ${last?.from === "person" ? "Elige qué hacer con lo último que ha escrito." : "Acaba de llegar aquí y no ha escrito nada nuevo. Dile lo que toque para seguir."}`;
@@ -256,16 +278,18 @@ export async function think({
   tags,
   lines,
   resources = [],
+  known = [],
   person,
   onCost,
 }: {
   connection: Connection;
   username: string;
   knowledge: Knowledge;
-  step: Pick<AiStep, "text" | "options">;
+  step: Task;
   tags: string[];
   lines: Line[];
   resources?: string[];
+  known?: Known[];
   person: string | null;
   onCost: (costMicros: number) => Promise<void>;
 }): Promise<Decision> {
@@ -276,7 +300,7 @@ export async function think({
       { type: "text", text: rules(username, knowledge), cache_control: { type: "ephemeral" } },
       { type: "text", text: task(step, tags) },
     ],
-    content: transcript(lines, person, resources),
+    content: transcript(lines, person, resources, known),
     shape: answerSchema,
     onCost,
   });
@@ -285,7 +309,7 @@ export async function think({
 
 export function check(
   answer: z.infer<typeof answerSchema>,
-  step: Pick<AiStep, "text" | "options">,
+  step: Task,
   tags: string[],
   knowledge: Knowledge
 ): Decision {
@@ -293,16 +317,21 @@ export function check(
   const valid = answer.exit >= 1 && answer.exit <= step.options.length;
   // An exit that does not exist: not even the model knew where to go.
   const action = answer.action === "exit" && !valid ? "person" : answer.action;
+  // Under the name the owner gave it, however it was spelled this time.
+  const named = (name: string) => step.ask.find((wanted) => normalize(wanted) === normalize(name)) ?? name.trim().slice(0, 40);
+  const level = INTEREST[answer.interest.level];
   return {
     action,
     exit: action === "exit" ? answer.exit - 1 : null,
     message,
     learned: answer.learned
-      .map(({ name, value }) => ({ name: name.trim().slice(0, 40), value: value.trim().slice(0, 200) }))
+      .map(({ name, value }) => ({ name: named(name), value: value.trim().slice(0, 200) }))
       .filter(({ name, value }) => name && value)
       .slice(0, 6),
     tags: tags.filter((tag) => answer.tags.includes(tag)),
     reason: answer.reason.trim().slice(0, 300),
+    interest: level ? { level, why: answer.interest.why.trim().slice(0, 200) } : null,
+    unknown: answer.unknown.trim().slice(0, 300) || null,
     warning: findProblem(message, action, `${knowledge.about}\n${knowledge.faq}`),
   };
 }

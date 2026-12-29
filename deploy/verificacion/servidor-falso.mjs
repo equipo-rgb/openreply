@@ -59,7 +59,7 @@ async function claude(req, url, cuerpo) {
   if (url.pathname === "/claude/v1/messages/count_tokens") return [200, { input_tokens: 8 }];
   const { model, messages } = JSON.parse(cuerpo);
   const ultimo = messages[0].content.match(/<persona>[^<]*/g)?.at(-1) ?? "";
-  const respuesta = { action: "reply", exit: 0, message: "¿Qué te gustaría montar?", learned: [], tags: [], reason: "Falta saber qué busca" };
+  const respuesta = { action: "reply", exit: 0, message: "¿Qué te gustaría montar?", learned: [], tags: [], reason: "Falta saber qué busca", interest: { level: "no se sabe", why: "" }, unknown: "" };
   // «No me llega»: elige el recurso cuya palabra ha escrito, o pregunta.
   const recursos = messages[0].content.match(/^\d+\. .*$/gm);
   if (messages[0].content.startsWith("Recursos:")) {
@@ -71,9 +71,10 @@ async function claude(req, url, cuerpo) {
     }];
   }
   if (/empresa/.test(ultimo))
-    Object.assign(respuesta, { action: "exit", exit: 2, message: "Genial, te leemos", learned: [{ name: "Negocio", value: "clínica dental" }], tags: ["Tiene empresa"] });
+    Object.assign(respuesta, { action: "exit", exit: 2, message: "Genial, te leemos", learned: [{ name: "a que se dedica", value: "clínica dental" }], tags: ["Tiene empresa"], interest: { level: "alto", why: "Tiene un problema concreto en su empresa" } });
   if (/aprender/.test(ultimo)) Object.assign(respuesta, { action: "exit", exit: 1, message: "Vale, te paso esto" });
   if (/precio/.test(ultimo)) respuesta.message = "Son 99 euros";
+  if (/plazos/.test(ultimo)) Object.assign(respuesta, { message: "Eso te lo miro", unknown: "¿Se puede pagar a plazos?" });
   if (/spam/.test(ultimo)) Object.assign(respuesta, { action: "silence", message: "" });
   return [200, {
     id: "msg_falso", type: "message", role: "assistant", model, stop_reason: "end_turn", stop_sequence: null,
