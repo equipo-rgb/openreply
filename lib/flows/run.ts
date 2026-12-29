@@ -378,7 +378,7 @@ export async function handleFlowTap(input: FlowInput & { payload: string }): Pro
     const steps = parseSteps(run.steps);
     const step = steps ? findStep(steps, tap.stepId) : undefined;
     const option = step?.type === "question" ? step.options[tap.option] : undefined;
-    if (step?.type !== "question" || !option) return HANDLED;
+    if (step?.type !== "question" || !option || option.url) return HANDLED;
     // Any button still on screen works, also one from an earlier question or
     // after the conversation ended: the tap itself reopens the 24 h.
     await tx.flowContact.upsert({
@@ -561,10 +561,11 @@ async function deliver({
           ? await sendDirectMessageWithReplyButtons({
               ...to,
               text,
-              buttons: step.options.map((option, index) => ({
-                title: option.title,
-                payload: buildPayload(run.id, step.id, index),
-              })),
+              buttons: step.options.map((option, index) =>
+                option.url
+                  ? { title: option.title, url: option.url }
+                  : { title: option.title, payload: buildPayload(run.id, step.id, index) }
+              ),
             })
           : await sendDirectMessage({ ...to, message: text });
     messageId = result.message_id;

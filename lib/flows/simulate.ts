@@ -4,8 +4,7 @@ import { findStep, MAX_STEPS, renderFlowText, resolveText, type FlowStep, type Q
 export interface PreviewLine {
   from: "account" | "person" | "note";
   text: string;
-  links?: string[];
-  options?: string[];
+  buttons?: Array<{ title: string; link: boolean }>;
 }
 
 export interface Preview {
@@ -23,15 +22,19 @@ export function simulate(steps: FlowStep[], replies: string[], username = "laura
     const text = renderFlowText(step.text, username);
     if (step.type === "handoff") {
       if (text) lines.push({ from: "account", text });
-      lines.push({ from: "note", text: "Te avisamos en Slack y contestas tú desde Instagram" });
+      lines.push({ from: "note", text: "El bot se para. Te llega un aviso a Slack y sigues tú." });
       return { lines, waiting: null };
     }
     if (step.type === "message") {
-      lines.push({ from: "account", text, links: step.links.map((link) => link.title) });
+      lines.push({ from: "account", text, buttons: step.links.map(({ title }) => ({ title, link: true })) });
       step = findStep(steps, step.next);
       continue;
     }
-    lines.push({ from: "account", text, options: step.options.map((option) => option.title) });
+    lines.push({
+      from: "account",
+      text,
+      buttons: step.options.map(({ title, url }) => ({ title, link: url !== undefined })),
+    });
     const reply = pending.shift();
     if (reply === undefined) return { lines, waiting: step };
     const resolved = resolveText(step, reply);

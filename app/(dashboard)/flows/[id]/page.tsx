@@ -63,25 +63,9 @@ export default function FlowPage() {
     );
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <Link href="/flows" className="inline-flex min-h-11 items-center gap-2 text-sm text-muted hover:text-foreground"><span aria-hidden="true">←</span> Volver a conversaciones</Link>
-      <div className="panel flex items-center justify-between gap-4 rounded-xl p-5">
-        <div>
-          <p className="text-sm font-medium">{flow.isActive ? "Activa: está contestando" : "Apagada: no escribe a nadie"}</p>
-          {clashes.map((clash) => <p key={clash} className="mt-1 text-xs text-warning">{clash}</p>)}
-        </div>
-        <FlowSwitch
-          id={id}
-          name={flow.name}
-          isActive={flow.isActive}
-          onError={setError}
-          onChanged={(isActive, found) => {
-            setError(null);
-            if (isActive) setClashes(found);
-            setFlow((current) => (current ? { ...current, isActive } : current));
-          }}
-        />
-      </div>
+      {clashes.map((clash) => <p key={clash} className="text-sm text-warning">{clash}</p>)}
       {error && <p role="alert" className="rounded-xl border border-error/30 bg-error/10 p-4 text-sm">{error}</p>}
       <FlowEditor
         flowId={id}
@@ -93,9 +77,25 @@ export default function FlowPage() {
           wholeWordMatch: flow.wholeWordMatch,
           steps: flow.steps,
         }}
-      >
-        <section className="panel rounded-xl p-5">
-          <h2 className="mb-3 text-sm font-medium">Últimas personas</h2>
+        toolbar={
+          <div className="flex min-h-11 items-center gap-3 px-1 text-sm">
+            <span className={flow.isActive ? "text-success" : "text-muted"}>{flow.isActive ? "Activa" : "Apagada"}</span>
+            <FlowSwitch
+              id={id}
+              name={flow.name}
+              isActive={flow.isActive}
+              onError={setError}
+              onChanged={(isActive, found) => {
+                setError(null);
+                if (isActive) setClashes(found);
+                setFlow((current) => (current ? { ...current, isActive } : current));
+              }}
+            />
+          </div>
+        }
+        people={
+        <section>
+          <h2 className="mb-3 text-base font-medium">Últimas personas</h2>
           {flow.runs.length === 0 && <p className="text-sm text-muted">Todavía no la ha usado nadie.</p>}
           <ul className="space-y-4">
             {flow.runs.map((person) => (
@@ -118,8 +118,9 @@ export default function FlowPage() {
             ))}
           </ul>
         </section>
-        <button type="button" className="ui-button ui-button-danger" onClick={() => void remove()}>Borrar conversación</button>
-      </FlowEditor>
+        }
+      />
+      <button type="button" className="ui-button ui-button-danger" onClick={() => void remove()}>Borrar conversación</button>
     </div>
   );
 }

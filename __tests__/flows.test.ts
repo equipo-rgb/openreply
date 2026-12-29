@@ -84,7 +84,7 @@ describe("flow preview", () => {
   it("walks the same paths people will", () => {
     const start = simulate(steps, []);
     expect(start.waiting?.id).toBe("q");
-    expect(start.lines[0]).toMatchObject({ text: "Hola laura, ¿qué buscas?", options: ["Aprender", "Mi empresa"] });
+    expect(start.lines[0]).toMatchObject({ text: "Hola laura, ¿qué buscas?", buttons: [{ title: "Aprender", link: false }, { title: "Mi empresa", link: false }] });
     expect(simulate(steps, ["Aprender"]).lines.map((line) => line.text)).toEqual(["Hola laura, ¿qué buscas?", "Aprender", "Toma", "Fin de la conversación"]);
     expect(simulate(steps, ["otra cosa"]).lines.at(-1)?.text).toMatch(/Slack/);
   });

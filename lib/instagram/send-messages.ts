@@ -198,11 +198,12 @@ export async function sendDirectMessageWithReplyButtons({
     context,
     recipientId: userId,
     text,
-    buttons: buttons.slice(0, 3).map(({ title, payload }) => ({
-      type: "postback",
-      title: title.slice(0, 20),
-      payload,
-    })),
+    buttons: buttons.slice(0, 3).map((button) => {
+      const title = button.title.slice(0, 20);
+      return "url" in button
+        ? { type: "url", title, url: button.url }
+        : { type: "postback", title, payload: button.payload };
+    }),
   });
 }
 

@@ -42,6 +42,11 @@ Propio de D-IA (`lib/flows/`, pantallas en `/flows`). Una conversación arranca 
 una palabra escrita por DM, o como bienvenida a quien empieza a seguir la cuenta.
 Nace apagada y se enciende con su interruptor.
 
+En ordenador se edita como un lienzo de cajas y flechas (`components/flow-canvas.tsx`,
+con [React Flow](https://reactflow.dev), licencia MIT); en móvil, como una lista. En
+pantalla solo hay dos cajas, «Mensaje» y «Te toca a ti»: si un mensaje espera
+respuesta o no sale de sus botones (`lib/flows/edit.ts`).
+
 - **Quién contesta.** La palabra sola siempre abre la conversación. Si hay una
   pregunta abierta, lo que escriba la persona es la respuesta, salvo que sea la
   palabra exacta de una campaña por DM. Sin conversaciones encendidas, las campañas

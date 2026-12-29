@@ -20,38 +20,38 @@ export const MAX_BUTTON_TITLE = 20;
 const next = z.string().min(1).nullable();
 const title = z.string().trim().min(1, "Falta el texto de un botón").max(MAX_BUTTON_TITLE);
 
+const url = z
+  .url("Hay un enlace que no es una dirección válida")
+  .max(2000)
+  .refine((value) => value.startsWith("https://"), "Los enlaces tienen que empezar por https://");
+/** Where its box sits on the canvas, once someone has moved it. */
+const at = z.object({ x: z.number(), y: z.number() }).optional();
+
 const messageStep = z.object({
   id: z.string().regex(/^[A-Za-z0-9_-]{1,40}$/),
+  at,
   type: z.literal("message"),
   text: z.string().trim().min(1, "Hay un mensaje vacío").max(MAX_TEXT),
-  links: z
-    .array(
-      z.object({
-        title,
-        url: z
-          .url("Hay un enlace que no es una dirección válida")
-          .max(2000)
-          .refine((url) => url.startsWith("https://"), "Los enlaces tienen que empezar por https://"),
-      })
-    )
-    .max(MAX_OPTIONS)
-    .default([]),
+  links: z.array(z.object({ title, url })).max(MAX_OPTIONS).default([]),
   next,
 });
 
 const questionStep = z.object({
   id: messageStep.shape.id,
+  at,
   type: z.literal("question"),
   text: z.string().trim().min(1, "Hay una pregunta vacía").max(MAX_TEXT),
   /** Name the answer is stored under, for the people list. */
   saveAs: z.string().trim().max(40).default(""),
-  options: z.array(z.object({ title, next })).max(MAX_OPTIONS).default([]),
+  /** A button either leads to a step or, with `url`, just opens a page. */
+  options: z.array(z.object({ title, next, url: url.optional() })).max(MAX_OPTIONS).default([]),
   /** Where a written answer goes. */
   next,
 });
 
 const handoffStep = z.object({
   id: messageStep.shape.id,
+  at,
   type: z.literal("handoff"),
   /** Optional goodbye before a person takes over. */
   text: z.string().trim().max(MAX_TEXT).default(""),
@@ -181,7 +181,9 @@ export function resolveText(step: QuestionStep, text: string): Resolved {
 
 export function optionIndex(step: QuestionStep, text: string): number {
   const written = normalize(text);
-  return written ? step.options.findIndex((option) => normalize(option.title) === written) : -1;
+  return written
+    ? step.options.findIndex((option) => !option.url && normalize(option.title) === written)
+    : -1;
 }
 
 /** Puts the person's name in, or removes the gap cleanly when it is unknown. */

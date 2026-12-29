@@ -302,10 +302,8 @@ export async function sendDirectMessageWithButton(
   return handleResponse(response);
 }
 
-export interface ReplyButton {
-  title: string;
-  payload: string;
-}
+/** Answers back to us, or opens a page. */
+export type ReplyButton = { title: string } & ({ payload: string } | { url: string });
 
 /** A direct message with up to three buttons that answer back (postbacks). */
 export async function sendDirectMessageWithReplyButtons(
@@ -332,10 +330,10 @@ export async function sendDirectMessageWithReplyButtons(
             payload: {
               template_type: "button",
               text: text.slice(0, 640),
-              buttons: buttons.slice(0, 3).map(({ title, payload }) => ({
-                type: "postback",
+              buttons: buttons.slice(0, 3).map(({ title, ...action }) => ({
+                type: "url" in action ? "web_url" : "postback",
                 title: title.slice(0, 20),
-                payload,
+                ...action,
               })),
             },
           },

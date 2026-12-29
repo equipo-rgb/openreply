@@ -169,7 +169,7 @@ async function conversaciones(e) {
   const creada = await web("", "POST", {
     instagramAccountId: "a1", name: "Empezar", trigger: "KEYWORD", keywords: ["EMPEZAR", "NOD"], wholeWordMatch: true,
     steps: [
-      { id: "q", type: "question", text: "¡Buenas, {username}! ¿Qué buscas?", saveAs: "Qué busca", options: [{ title: "Quiero aprender", next: "m" }, { title: "Es para mi empresa", next: "h" }], next: "h" },
+      { id: "q", type: "question", text: "¡Buenas, {username}! ¿Qué buscas?", saveAs: "Qué busca", options: [{ title: "Quiero aprender", next: "m" }, { title: "Es para mi empresa", next: "h" }, { title: "Ver la web", url: "https://ejemplo.test/w", next: null }], next: "h", at: { x: 400, y: 20 } },
       { id: "m", type: "message", text: "Aquí lo tienes", links: [{ title: "Ver mentorías", url: "https://ejemplo.test/m" }], next: null },
       { id: "h", type: "handoff", text: "Te leo y te contesto yo" },
     ],
@@ -188,7 +188,7 @@ async function conversaciones(e) {
 
   await Promise.all(Array.from({ length: 3 }, () => escribir("persona_f1", "¡Empezar!", "f_1")));
   const pregunta = plantilla(await hasta(async () => (await mensajes())[0], "pregunta de la conversación"));
-  assert.deepEqual(pregunta.buttons.map((b) => [b.type, b.title]), [["postback", "Quiero aprender"], ["postback", "Es para mi empresa"]]);
+  assert.deepEqual(pregunta.buttons.map((b) => [b.type, b.title, b.url]), [["postback", "Quiero aprender", undefined], ["postback", "Es para mi empresa", undefined], ["web_url", "Ver la web", "https://ejemplo.test/w"]]);
   assert.match(pregunta.text, /^¡Buenas, cuentaprueba!/);
   await espera(1500);
   assert.equal((await mensajes()).length, 1);
