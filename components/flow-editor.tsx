@@ -1,7 +1,6 @@
 "use client";
 
 /** Editor of a conversation: how it starts, its steps and a chat to try it. */
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useState } from "react";
 import AccountSelect, { type AccountOption } from "@/components/account-select";
@@ -13,6 +12,7 @@ import {
   MAX_STEPS,
   MAX_TEXT,
   MAX_TEXT_WITH_BUTTONS,
+  reachableIds,
   type FlowStep,
 } from "@/lib/flows/definition";
 
@@ -58,7 +58,7 @@ const STARTER: FlowDraft = {
       ],
       next: "persona",
     },
-    { id: "aprender", type: "message", text: "Genial, aquí lo tienes todo:", links: [{ title: "Ver más", url: "https://" }], next: null },
+    { id: "aprender", type: "message", text: "Genial, aquí lo tienes todo:", links: [{ title: "Ver más", url: "" }], next: null },
     { id: "persona", type: "handoff", text: "Perfecto, te leo y te contesto yo en cuanto pueda." },
   ],
 };
@@ -153,12 +153,11 @@ export default function FlowEditor({
     }
   }
 
+  const reached = reachableIds(draft.steps);
   const opening =
     draft.trigger === "FOLLOW" ? "(Empieza a seguirte)" : (draft.keywords[0] ?? "(Escribe una palabra)");
 
   return (
-    <div className="space-y-6">
-      <Link href="/flows" className="text-sm text-muted hover:text-foreground">Volver a conversaciones</Link>
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
         <div className="min-w-0 space-y-6">
           <section className="panel space-y-5 rounded-xl p-5 sm:p-6">
@@ -174,7 +173,7 @@ export default function FlowEditor({
               <legend className="ui-label mb-2">Se abre cuando alguien</legend>
               {([
                 ["KEYWORD", "Escribe una palabra", "Por mensaje directo. Es lo que necesitas para la palabra de tu biografía."],
-                ["FOLLOW", "Empieza a seguirte", "Solo si te ha escrito o ha pulsado un botón en las últimas 24 horas: es lo que permite Instagram."],
+                ["FOLLOW", "Empieza a seguirte", "Instagram solo deja escribirle si antes te ha escrito o ha pulsado un botón, y durante 24 horas. A quien solo te sigue no le llega."],
               ] as const).map(([value, title, help]) => (
                 <label key={value} className={`flex cursor-pointer gap-3 rounded-lg border p-4 ${draft.trigger === value ? "border-accent bg-accent/5" : "border-border"}`}>
                   <input type="radio" name="trigger" className="mt-1 accent-[var(--ui-accent)]" checked={draft.trigger === value} onChange={() => change({ trigger: value })} />
@@ -203,10 +202,12 @@ export default function FlowEditor({
                 steps={draft.steps}
                 onChange={changeStep}
                 onLink={(value, apply) => link(step, value, apply)}
+                unreachable={!reached.has(step.id)}
                 onRemove={index === 0 ? undefined : () => removeStep(step.id)}
               />
             ))}
           </ol>
+          <p className="text-xs text-muted">Para añadir otro paso, elige «Crear un paso nuevo» en el desplegable del botón o del mensaje que lleva a él.</p>
 
           {error && <p role="alert" className="rounded-xl border border-error/30 bg-error/10 p-4 text-sm">{error}</p>}
           {saved && (
@@ -225,7 +226,6 @@ export default function FlowEditor({
           {children}
         </div>
       </div>
-    </div>
   );
 }
 
@@ -235,6 +235,7 @@ function StepCard({
   steps,
   onChange,
   onLink,
+  unreachable,
   onRemove,
 }: {
   step: FlowStep;
@@ -242,6 +243,7 @@ function StepCard({
   steps: FlowStep[];
   onChange: (step: FlowStep) => void;
   onLink: (value: string, apply: (next: string | null) => FlowStep) => void;
+  unreachable: boolean;
   onRemove?: () => void;
 }) {
   const textId = useId();
@@ -257,14 +259,15 @@ function StepCard({
         <h2 className="text-base font-medium">
           <span className="text-muted ui-tabular">{index + 1}.</span> {TYPE_NAMES[step.type]}
         </h2>
-        {onRemove && <button type="button" className="ui-button ui-button-danger" onClick={onRemove} aria-label={`Quitar el paso ${index + 1}`}>Quitar</button>}
+        {onRemove && <button type="button" className="ui-button ui-button-danger" onClick={onRemove} aria-label={`Quitar el paso ${index + 1}`}>Quitar paso</button>}
       </div>
+      {unreachable && <p className="text-xs text-warning">Ningún botón ni mensaje lleva a este paso, así que no le llega a nadie.</p>}
 
       <div className="flex flex-col gap-2">
         <label htmlFor={textId} className="ui-label">
           {step.type === "handoff" ? "Mensaje antes de pasártela, si quieres" : step.type === "question" ? "Qué le preguntas" : "Qué le escribes"}
         </label>
-        <textarea id={textId} className="ui-field min-h-24" rows={3} maxLength={limit} value={step.text} onChange={(e) => onChange({ ...step, text: e.target.value })} />
+        <textarea id={textId} className="ui-field min-h-24 field-sizing-content" rows={3} maxLength={limit} value={step.text} onChange={(e) => onChange({ ...step, text: e.target.value })} />
         <p className="flex justify-between gap-3 text-xs text-muted">
           <span>{"{username}"} pone su nombre de usuario</span>
           <span className="ui-tabular">{step.text.length}/{limit}</span>
@@ -277,21 +280,21 @@ function StepCard({
             const set = (part: Partial<typeof item>) =>
               onChange({ ...step, links: step.links.map((other, j) => (j === i ? { ...other, ...part } : other)) });
             return (
-              <div key={i} className="grid items-end gap-3 sm:grid-cols-[180px_minmax(0,1fr)_auto]">
+              <div key={i} className="grid items-end gap-3 rounded-lg border border-border p-3 sm:grid-cols-[180px_minmax(0,1fr)_auto] sm:border-0 sm:p-0">
                 <label className="flex flex-col gap-2">
                   <span className="ui-label">Botón</span>
                   <input className="ui-field" maxLength={MAX_BUTTON_TITLE} value={item.title} onChange={(e) => set({ title: e.target.value })} />
                 </label>
                 <label className="flex min-w-0 flex-col gap-2">
                   <span className="ui-label">Enlace</span>
-                  <input className="ui-field" type="url" value={item.url} onChange={(e) => set({ url: e.target.value })} />
+                  <input className="ui-field" type="url" placeholder="https://" value={item.url} onChange={(e) => set({ url: e.target.value })} />
                 </label>
-                <button type="button" className="ui-button" onClick={() => onChange({ ...step, links: step.links.filter((_, j) => j !== i) })} aria-label={`Quitar el botón ${item.title || i + 1}`}>Quitar</button>
+                <button type="button" className="ui-button" onClick={() => onChange({ ...step, links: step.links.filter((_, j) => j !== i) })} aria-label={`Quitar el botón ${item.title || i + 1}`}>Quitar botón</button>
               </div>
             );
           })}
           {step.links.length < MAX_OPTIONS && (
-            <button type="button" className="ui-button" onClick={() => onChange({ ...step, links: [...step.links, { title: "", url: "https://" }] })}>Añadir botón con enlace</button>
+            <button type="button" className="ui-button" onClick={() => onChange({ ...step, links: [...step.links, { title: "", url: "" }] })}>Añadir botón con enlace</button>
           )}
           {target(step.next, "Después", (next) => ({ ...step, next }))}
         </>
@@ -305,24 +308,25 @@ function StepCard({
               options: step.options.map((other, j) => (j === i ? { ...other, ...part } : other)),
             });
             return (
-              <div key={i} className="grid items-end gap-3 sm:grid-cols-[180px_minmax(0,1fr)_auto]">
+              <div key={i} className="grid items-end gap-3 rounded-lg border border-border p-3 sm:grid-cols-[180px_minmax(0,1fr)_auto] sm:border-0 sm:p-0">
                 <label className="flex flex-col gap-2">
                   <span className="ui-label">Botón</span>
                   <input className="ui-field" maxLength={MAX_BUTTON_TITLE} value={option.title} onChange={(e) => onChange(set({ title: e.target.value }))} />
                 </label>
                 {target(option.next, "Si lo pulsa", (next) => set({ next }))}
-                <button type="button" className="ui-button" onClick={() => onChange({ ...step, options: step.options.filter((_, j) => j !== i) })} aria-label={`Quitar el botón ${option.title || i + 1}`}>Quitar</button>
+                <button type="button" className="ui-button" onClick={() => onChange({ ...step, options: step.options.filter((_, j) => j !== i) })} aria-label={`Quitar el botón ${option.title || i + 1}`}>Quitar botón</button>
               </div>
             );
           })}
           {step.options.length < MAX_OPTIONS && (
             <button type="button" className="ui-button" onClick={() => onChange({ ...step, options: [...step.options, { title: "", next: null }] })}>Añadir botón</button>
           )}
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid items-start gap-3 sm:grid-cols-2">
             {target(step.next, step.options.length ? "Si escribe otra cosa" : "Cuando conteste", (next) => ({ ...step, next }))}
             <label className="flex flex-col gap-2">
               <span className="ui-label">Guardar la respuesta como</span>
               <input className="ui-field" maxLength={40} placeholder="Qué busca" value={step.saveAs} onChange={(e) => onChange({ ...step, saveAs: e.target.value })} />
+              <span className="text-xs text-muted">Lo verás junto a cada persona</span>
             </label>
           </div>
         </>
@@ -356,7 +360,7 @@ function NextSelect({
         {steps.map((step, index) =>
           step.id === current ? null : (
             <option key={step.id} value={step.id}>
-              {`${index + 1}. ${TYPE_NAMES[step.type]}${step.text ? `: ${step.text.slice(0, 40)}` : ""}`}
+              {`Paso ${index + 1}: ${TYPE_NAMES[step.type]}`}
             </option>
           )
         )}

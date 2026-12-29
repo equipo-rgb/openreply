@@ -48,6 +48,8 @@ await Promise.all(
       // El panel hace scroll por dentro: se estira para ver la pantalla entera.
       const alto = await pagina.evaluate(() => { const m = document.querySelector("#main-content"); return m ? m.scrollHeight + 160 : 0; });
       if (alto > viewport.height) await pagina.setViewportSize({ width: viewport.width, height: Math.min(alto, 4000) });
+      // Sin este respiro, lo que queda por debajo del primer pantallazo sale en blanco.
+      if (alto > viewport.height) await pagina.waitForTimeout(500);
       await pagina.screenshot({ path: `${carpeta}/${tam}-${nombre}.png` });
       await pagina.close();
     }

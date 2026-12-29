@@ -22,7 +22,7 @@ export default function FlowPreview({ steps, opening }: { steps: FlowStep[]; ope
       <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
         <h2 className="text-sm font-medium">Pruébala aquí</h2>
         <button type="button" className="ui-button" onClick={() => setReplies([])} disabled={replies.length === 0}>
-          Empezar otra vez
+          Reiniciar prueba
         </button>
       </div>
       <div className="flex max-h-[60vh] min-h-64 flex-col gap-2 overflow-y-auto p-4" aria-live="polite">

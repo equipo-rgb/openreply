@@ -16,9 +16,9 @@ interface Person {
 
 const STATUS: Record<Person["status"], string> = {
   ACTIVE: "Enviando",
-  WAITING: "Le toca contestar",
+  WAITING: "Esperando su respuesta",
   DONE: "Terminada",
-  HUMAN: "Contesta tú",
+  HUMAN: "Te toca contestar",
   EXPIRED: "No contestó",
   FAILED: "No salió",
 };
@@ -64,7 +64,8 @@ export default function FlowPage() {
 
   return (
     <div className="space-y-6">
-      <div className="panel flex flex-wrap items-center justify-between gap-4 rounded-xl p-5">
+      <Link href="/flows" className="inline-flex min-h-11 items-center gap-2 text-sm text-muted hover:text-foreground"><span aria-hidden="true">←</span> Volver a conversaciones</Link>
+      <div className="panel flex items-center justify-between gap-4 rounded-xl p-5">
         <div>
           <p className="text-sm font-medium">{flow.isActive ? "Activa: está contestando" : "Apagada: no escribe a nadie"}</p>
           {clashes.map((clash) => <p key={clash} className="mt-1 text-xs text-warning">{clash}</p>)}

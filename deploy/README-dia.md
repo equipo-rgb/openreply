@@ -36,6 +36,29 @@ noviembre de 2026), fusionado y auditado el 28 de diciembre de 2026.
 - **Zernio** es una conexión opcional en Ajustes. Sin clave no se hace ninguna
   llamada a Zernio. Las cuentas actuales van por Meta (`provider = META`).
 
+## Conversaciones por pasos
+
+Propio de D-IA (`lib/flows/`, pantallas en `/flows`). Una conversación arranca con
+una palabra escrita por DM, o como bienvenida a quien empieza a seguir la cuenta.
+Nace apagada y se enciende con su interruptor.
+
+- **Quién contesta.** La palabra sola siempre abre la conversación. Si hay una
+  pregunta abierta, lo que escriba la persona es la respuesta, salvo que sea la
+  palabra exacta de una campaña por DM. Sin conversaciones encendidas, las campañas
+  funcionan como siempre.
+- **Pausa.** Si alguien contesta a mano, la conversación se calla 24 horas con esa
+  persona. Se sabe porque el worker apunta en Redis cada texto antes de mandarlo.
+  Con Zernio no funciona: sus avisos de mensajes enviados se descartan.
+- **Baja.** «Baja», «stop» o «para» cortan los mensajes automáticos de las
+  conversaciones. Escribir la palabra sola los vuelve a abrir.
+- **Bienvenida.** Meta no avisa a esta app de los seguidores nuevos (el campo
+  `follow` responde `success: false`). Se pregunta por quien ya ha escrito o tocado
+  un botón, cinco veces en 24 horas. Quien solo sigue no recibe nada.
+- **Aviso.** Cuando alguien queda esperando a una persona, sale en Slack con lo que
+  ha contestado.
+- **Instalación.** Parar `worker` antes de desplegar `web`: la versión nueva del
+  worker necesita las tablas nuevas. La versión anterior las ignora.
+
 ## Cómo actualizar desde el original
 
 1. Copia de trabajo aparte: `git worktree add ../openreply-upgrade -b dia-<nombre> dia`

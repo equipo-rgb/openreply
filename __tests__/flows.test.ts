@@ -4,6 +4,7 @@ import {
   isExactKeyword,
   isOptOut,
   parsePayload,
+  reachableIds,
   buildPayload,
   renderFlowText,
   resolveText,
@@ -122,6 +123,15 @@ describe("messages sent from the account", () => {
 });
 
 describe("aviso de quien espera a una persona", () => {
+  it("sabe a qué pasos no lleva nadie", () => {
+    const steps: FlowStep[] = [
+      { id: "a", type: "question", text: "¿?", saveAs: "", options: [{ title: "Sí", next: "b" }], next: null },
+      { id: "b", type: "message", text: "Hola", links: [], next: null },
+      { id: "c", type: "handoff", text: "" },
+    ];
+    expect([...reachableIds(steps)]).toEqual(["a", "b"]);
+  });
+
   it("cuenta el largo como Instagram, en bytes y con el nombre puesto", () => {
     const message = (text: string) => flowStepsSchema.safeParse([{ id: "m", type: "message", text, links: [], next: null }]).success;
     expect(message("a".repeat(1000))).toBe(true);

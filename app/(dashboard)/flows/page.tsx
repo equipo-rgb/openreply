@@ -88,7 +88,12 @@ export default function FlowsPage() {
                 <span className="mt-2 block text-xs text-muted ui-tabular">
                   {total === 0
                     ? "Todavía no la ha usado nadie"
-                    : `${total} ${total === 1 ? "persona" : "personas"}, ${HUMAN} para contestar tú, ${WAITING + ACTIVE} a medias${FAILED ? `, ${FAILED} con error` : ""}`}
+                    : [
+                        `${total} ${total === 1 ? "persona" : "personas"}`,
+                        HUMAN && `${HUMAN} ${HUMAN === 1 ? "espera" : "esperan"} tu respuesta`,
+                        WAITING + ACTIVE && `${WAITING + ACTIVE} sin terminar`,
+                        FAILED && `${FAILED} con error`,
+                      ].filter(Boolean).join(" · ")}
                 </span>
               </Link>
               <FlowSwitch

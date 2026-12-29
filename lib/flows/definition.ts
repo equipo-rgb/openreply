@@ -81,6 +81,19 @@ export function nextIds(step: FlowStep): string[] {
   return all.filter((id): id is string => id !== null);
 }
 
+/** Steps some path leads to, starting from the first one. */
+export function reachableIds(steps: FlowStep[]): Set<string> {
+  const reached = new Set<string>();
+  const pending = steps[0] ? [steps[0].id] : [];
+  while (pending.length > 0) {
+    const step = findStep(steps, pending.pop());
+    if (!step || reached.has(step.id)) continue;
+    reached.add(step.id);
+    pending.push(...nextIds(step));
+  }
+  return reached;
+}
+
 export const flowStepsSchema = z
   .array(flowStepSchema)
   .min(1, "Añade al menos un paso")
