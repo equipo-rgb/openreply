@@ -67,7 +67,7 @@ export default function FlowPreview({ steps, opening }: { steps: FlowStep[]; ope
         <input
           className="ui-field"
           aria-label="Escribe como si fueras la otra persona"
-          placeholder={waiting ? "Contesta como la otra persona" : "La conversación ha terminado"}
+          placeholder={waiting ? "Responde como cliente" : "La conversación ha terminado"}
           value={text}
           disabled={!waiting}
           onChange={(event) => setText(event.target.value)}

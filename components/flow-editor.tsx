@@ -173,7 +173,7 @@ export default function FlowEditor({
               <legend className="ui-label mb-2">Se abre cuando alguien</legend>
               {([
                 ["KEYWORD", "Escribe una palabra", "Por mensaje directo. Es lo que necesitas para la palabra de tu biografía."],
-                ["FOLLOW", "Empieza a seguirte", "Instagram solo deja escribirle si antes te ha escrito o ha pulsado un botón, y durante 24 horas. A quien solo te sigue no le llega."],
+                ["FOLLOW", "Empieza a seguirte", "Le llega a quien además te haya escrito o pulsado un botón en las 24 horas anteriores: Instagram no deja escribir a los demás."],
               ] as const).map(([value, title, help]) => (
                 <label key={value} className={`flex cursor-pointer gap-3 rounded-lg border p-4 ${draft.trigger === value ? "border-accent bg-accent/5" : "border-border"}`}>
                   <input type="radio" name="trigger" className="mt-1 accent-[var(--ui-accent)]" checked={draft.trigger === value} onChange={() => change({ trigger: value })} />
@@ -188,7 +188,7 @@ export default function FlowEditor({
               <div className="space-y-3">
                 <span className="ui-label">Palabras</span>
                 <KeywordInput keywords={draft.keywords} onChange={(keywords) => change({ keywords })} />
-                <p className="text-xs text-muted">Da igual con mayúsculas, sin acentos o dentro de una frase.</p>
+                <p className="text-xs text-muted">Vale en mayúsculas o minúsculas, sin acentos o dentro de una frase.</p>
               </div>
             )}
           </section>
