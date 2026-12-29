@@ -151,6 +151,25 @@ así que la versión anterior sigue funcionando sobre la misma base.
   también lo anterior a esta versión. Los clics por persona solo existen desde el 29 de
   diciembre de 2026: antes no se guardaba quién pulsaba.
 
+### Jev delante de Claude
+
+Opcional, por cuenta. El reparto y los porcentajes están en
+[docs/ia-por-capas.md](../docs/ia-por-capas.md).
+
+- Se conecta desde la página IA con el botón de OpenRouter (OAuth con PKCE). La clave la recibe el
+  servidor y se guarda cifrada con `ENCRYPTION_KEY` en `AiSettings.openrouterKey`. No hay variable
+  de entorno que rellenar, y la clave no sale nunca por la web.
+- La vuelta es `/api/ai/openrouter/callback`, sobre `NEXTAUTH_URL`: tiene que ser la dirección
+  pública con https.
+- Lo leído, lo resuelto y lo gastado cada día está en `AiUsage` (`reads`, `settled`, `readMicros`).
+- El `worker` tiene que poder salir a `openrouter.ai`. Si no puede, contesta Claude.
+
+### Las páginas legales
+
+`/privacy` y `/data-deletion` salen con lo que haya en `LEGAL_OWNER`, `LEGAL_EMAIL` y
+`LEGAL_POLICY_URL`, en el servicio `web`. Sin ellas dicen que responde quien lleva la cuenta de
+Instagram. Son las direcciones que se dan a Meta al publicar la aplicación.
+
 ### Montar una cuenta desde un archivo
 
 `scripts/setter.ts` monta de una vez lo que sabe la IA y sus conversaciones, y la examina.
