@@ -77,13 +77,13 @@ export default function AiReader({ account, reader, onChange }: { account: strin
             <div className="pt-3"><How /></div>
           </details>
           <button type="button" className="ui-button" disabled={busy} onClick={() => void call("DELETE")}>Dejar de usarlo</button>
-          <p className="text-xs text-muted">Al pulsarlo, contesta solo Claude. Para anular del todo el permiso, quítalo también en <a className="underline" href="https://openrouter.ai/settings/keys" target="_blank" rel="noreferrer">tu cuenta de OpenRouter</a>.</p>
+          <p className="text-xs text-muted">Si lo pulsas, Claude vuelve a leer y contestar todo. Para anular del todo el permiso, quítalo también en <a className="underline" href="https://openrouter.ai/settings/keys" target="_blank" rel="noreferrer">tu cuenta de OpenRouter</a>.</p>
         </>
       ) : (
         <>
           <How />
           <button type="button" className="ui-button ui-button-primary" disabled={busy} aria-busy={busy} onClick={() => void call("POST")}>{busy ? "Abriendo…" : "Conectar con OpenRouter"}</button>
-          <p className="text-xs text-muted">OpenRouter es la web donde se paga Jev. Entras, das permiso y vuelves aquí, sin copiar claves. Con 5 $ de saldo tienes para mucho tiempo. Viene puesto un máximo de 5 $ en total, que puedes cambiar allí.</p>
+          <p className="text-xs text-muted">OpenRouter es la web donde se paga Jev. Entras, das permiso y vuelves aquí, sin copiar claves. Con 5 $ de saldo tienes para mucho tiempo. Viene puesto un máximo de 5 $ en total, que puedes cambiar allí.</p>
         </>
       )}
       {error && <p role="alert" className="text-sm text-error">{error}</p>}

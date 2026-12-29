@@ -38,7 +38,7 @@ const MODEL_NAMES: Array<[ModelId, string]> = [
   ["claude-opus-5-6", "Más listo y más caro (Opus 5.6)"],
 ];
 const dollars = (cents: number) =>
-  cents > 0 && cents < 1 ? "menos de 0,01 $" : `${(cents / 100).toLocaleString("es-ES", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} $`;
+  cents > 0 && cents < 1 ? "menos de 0,01 $" : `${(cents / 100).toLocaleString("es-ES", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} $`;
 
 export default function AiPage() {
   const [accounts, setAccounts] = useState<AccountAi[] | null>(null);

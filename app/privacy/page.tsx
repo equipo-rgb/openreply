@@ -25,7 +25,7 @@ export default function PrivacyPage() {
       <section>
         <Title>Quién cuida tus datos</Title>
         <p className="mt-3">
-          {owner ? `${owner}.` : "La persona o empresa que lleva la cuenta de Instagram a la que has escrito."} Para cualquier cosa sobre tus datos, escribe a {write}.
+          {owner ? `${owner.replace(/\.$/, "")}.` : "La persona o empresa que lleva la cuenta de Instagram a la que has escrito."} Para cualquier cosa sobre tus datos, escribe a {write}.
         </p>
         {policy && <p className="mt-3">El resto está en nuestra <a className="underline" href={policy}>política de privacidad general</a>.</p>}
       </section>
