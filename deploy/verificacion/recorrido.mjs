@@ -463,6 +463,8 @@ async function inteligencia(e) {
   await escribir("persona_ia6", undefined, "ia_foto", { attachments: [{ type: "image", payload: { url: "https://ejemplo.test/foto" } }] });
   await hasta(async () => (await textos()).at(-1) === "La foto no la puedo abrir, me lo cuentas?", "respuesta a la foto", 30_000);
   // Guardar un ajuste no toca lo demás, y una caja de antes se abre igual en el editor.
+  // Los tiempos de prueba están por debajo del mínimo de la página: se ponen los de verdad antes de guardar.
+  await q(`update "AiSettings" set "minDelaySeconds"=45,"maxDelaySeconds"=150`);
   assert.equal((await web("/api/ai/settings", "PUT", { account: "a1", settings: { maxPerPersonDay: 11 } })).estado, 200);
   const { settings: guardados } = (await web("/api/ai/settings")).data[0];
   assert.ok(guardados.maxPerPersonDay === 11 && /en dos veces\.$/.test(guardados.faq));
