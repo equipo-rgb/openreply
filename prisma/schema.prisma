@@ -170,6 +170,7 @@ model InstagramAccount {
   flowRuns    FlowRun[]
   aiSettings  AiSettings?
   resends     Resend[]
+  voiceNotes  VoiceNote[]
   aiUsage     AiUsage[]
 
   @@index([workspaceId])
@@ -737,4 +738,19 @@ model Resend {
 
   @@index([instagramAccountId, contactId, createdAt])
   @@index([status, dueAt])
+}
+
+/// What someone said in an audio they sent. The audio itself is never kept.
+model VoiceNote {
+  /// Instagram's id of the message, so what was answered to it can be told apart.
+  id                 String   @id
+  instagramAccountId String
+  contactId          String
+  /// Null when it could not be understood.
+  text               String?
+  createdAt          DateTime @default(now())
+
+  instagramAccount InstagramAccount @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
+
+  @@index([instagramAccountId, contactId, createdAt])
 }

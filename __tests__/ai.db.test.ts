@@ -25,13 +25,17 @@ const state = vi.hoisted(() => {
     redis: new Map<string, string>(),
   };
 });
+const voice = vi.hoisted(() => ({ download: vi.fn(), transcribe: vi.fn() }));
 const send = vi.hoisted(() => ({ text: vi.fn(), links: vi.fn(), slack: vi.fn() }));
 
 vi.mock("@/lib/db/client", () => ({ get prisma() { return state.db; } }));
+vi.mock("@/lib/voice/whisper", () => ({ download: voice.download, transcribe: voice.transcribe }));
 vi.mock("@/lib/ops/slack", () => ({ avisarASlack: send.slack }));
 vi.mock("@/lib/queue/client", () => ({
   AI_TURN_JOB_NAME: "ai-turn",
   MESSAGE_JOB_NAME: "process-message",
+  VOICE_QUEUE: "voice-notes",
+  messageJobId: (account: string, id: string) => `${account}_${id}`,
   getDMQueue: () => ({
     add: async (_name: string, data: { turnId: string }, options: { delay: number }) => state.jobs.push({ ...data, delay: options.delay }),
   }),
@@ -59,6 +63,7 @@ import { knownTags } from "../lib/flows/tags";
 import { RateLimitError } from "../lib/meta/client";
 import { openResend, settleResend, sweepResends } from "../lib/flows/resend";
 import { recipientTokens } from "../lib/tracking/server";
+import { listen } from "../lib/voice/worker";
 
 const STEPS = [
   {
@@ -544,6 +549,103 @@ describe.skipIf(!DATABASE_URL)("the AI in a conversation, on a real Postgres", (
       state.jobs = [];
       await sweepResends();
       expect(state.jobs.map((job) => job.resendId)).toContain((await rows())[0].id);
+    });
+  });
+
+  describe("someone sends an audio", () => {
+    const say = async (text: string | null | Error, { messageId = `voz_${++count}`, lastAttempt = false } = {}) => {
+      voice.download.mockResolvedValue(new Blob());
+      if (text instanceof Error) voice.transcribe.mockRejectedValueOnce(text);
+      else voice.transcribe.mockResolvedValueOnce(text);
+      await listen(
+        { accountConnectionId: "a1", instagramAccountId: "ig", senderId: person, messageId, audioUrl: "https://lookaside.fbsbx.com/a", receivedAt: Date.now() },
+        lastAttempt
+      );
+      return messageId;
+    };
+    const queued = () => state.jobs as unknown as Array<{ messageText?: string; messageId?: string }>;
+    const notes = () => state.db.voiceNote.findMany({ where: { contactId: person }, orderBy: { createdAt: "asc" } });
+    beforeEach(() => {
+      voice.download.mockReset();
+      voice.transcribe.mockReset();
+    });
+
+    it("goes on as a message, and the AI knows it was spoken", async () => {
+      await write("empezar");
+      await due();
+      state.jobs = [];
+      const id = await say("quiero montar un asistente con Cloud");
+      expect(voice.transcribe.mock.calls[0][1]).toContain("EMPEZAR");
+      expect(queued()).toMatchObject([{ messageId: id, messageText: "quiero montar un asistente con Cloud" }]);
+      await write(queued()[0].messageText!, id);
+      await due();
+      expect(asked[1].messages[0].content).toContain("🎤 Audio: quiero montar un asistente con Cloud");
+      const said = (await readHistory("a1", person)).filter((moment) => moment.kind === "said");
+      expect(said.map((moment) => moment.text)).toEqual(["🎤 Audio: quiero montar un asistente con Cloud"]);
+    });
+
+    it("listens once, however many times the job runs", async () => {
+      const id = await say("hola");
+      await say("otra cosa", { messageId: id });
+      expect(voice.transcribe).toHaveBeenCalledOnce();
+      expect(queued().map((job) => job.messageText)).toEqual(["hola", "hola"]);
+    });
+
+    it("leaves the conversation to a person when it cannot be understood", async () => {
+      await write("empezar");
+      await due();
+      await write("mira te cuento");
+      state.jobs = [];
+      await say(null);
+      expect(state.jobs).toEqual([]);
+      expect((await run()).status).toBe("HUMAN");
+      expect(readAnswers((await run()).answers)).toMatchObject([{ saveAs: "Motivo", value: "Ha mandado un audio que no se entiende" }]);
+      expect((await turns()).at(-1)!.status).toBe("DISCARDED");
+      await due();
+      expect(sent()).toHaveLength(1);
+      expect((await readHistory("a1", person)).map((moment) => moment.text)).toContain("🎤 Audio que no se entiende");
+      // Someone answers by hand from here on: the next one is theirs to hear.
+      await say("hola?");
+      expect(await notes()).toHaveLength(1);
+    });
+
+    it("stays quiet when nobody was waiting, but keeps it in their record", async () => {
+      await say(null);
+      expect(state.jobs).toEqual([]);
+      expect(await state.db.flowRun.count({ where: { contactId: person } })).toBe(0);
+      expect(await notes()).toMatchObject([{ text: null }]);
+    });
+
+    it("tries again when the service is down, and gives up at the end", async () => {
+      await write("empezar");
+      await due();
+      const down = new Error("fetch failed");
+      await expect(say(down)).rejects.toThrow("fetch failed");
+      expect(await notes()).toEqual([]);
+      expect((await run()).status).toBe("WAITING");
+      vi.spyOn(console, "error").mockImplementationOnce(() => {});
+      await say(down, { lastAttempt: true });
+      expect((await run()).status).toBe("HUMAN");
+    });
+
+    it("does not listen when nothing would answer, nor to someone who never stops", async () => {
+      await state.db.voiceNote.createMany({
+        data: Array.from({ length: 10 }, (_, index) => ({ id: `${person}_${index}`, instagramAccountId: "a1", contactId: person, text: "bla" })),
+      });
+      await say("una más");
+      person = `persona_${++count}`;
+      await state.db.flow.update({ where: { id: "f1" }, data: { isActive: false } });
+      await state.db.automation.deleteMany({});
+      await say("hola");
+      expect(voice.download).not.toHaveBeenCalled();
+    });
+
+    it("tells someone when the answer to «which one was it» cannot be understood", async () => {
+      await tune({ resend: true });
+      await state.db.resend.create({ data: { instagramAccountId: "a1", contactId: person, status: "ASKED", asked: true, dueAt: new Date() } });
+      await say(null);
+      expect(await state.db.resend.findFirst({ where: { contactId: person } })).toMatchObject({ status: "PERSON", reason: expect.stringContaining("audio que no se entiende") });
+      expect(send.slack).toHaveBeenCalledOnce();
     });
   });
 });

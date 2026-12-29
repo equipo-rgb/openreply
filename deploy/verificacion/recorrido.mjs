@@ -561,6 +561,42 @@ async function audiosYArranques(e) {
   writeFileSync(ESTADO, JSON.stringify({ ...estado, ids: { ...estado.ids, conAudio: tras.data.id, deHistoria: historia.data.id } }));
 }
 
+// Audios que manda la gente: se escuchan en el servidor y siguen como un texto.
+async function audiosRecibidos() {
+  const mensajes = async () => (await enviados()).filter((l) => l.borde === "messages").map((l) => l.enviado.message);
+  const hablar = (persona, dice, mid, host = "lookaside.fbsbx.com") =>
+    webhook({ messaging: [{ sender: { id: persona }, recipient: { id: IG }, timestamp: Date.now(), message: { mid, attachments: [{ type: "audio", payload: { url: `https://${host}/ig_messaging_cdn/?dice=${encodeURIComponent(dice)}` } }] } }] });
+  const run = async (persona) => (await q(`select status s, answers a from "FlowRun" where "contactId"=$1 order by "createdAt" desc`, [persona]))[0];
+
+  await falso("/__vaciar");
+  await Promise.all([1, 2, 3].map(() => hablar("persona_o1", "Empezar.", "o_1")));
+  await hasta(async () => (await run("persona_o1"))?.s === "WAITING", "la palabra dicha en un audio empieza la conversación");
+  await espera(2000);
+  assert.equal((await mensajes()).length, 1, "el mismo audio repetido, una sola vez");
+  assert.match((await falso("/__log")).pistas.at(-1), /EMPEZAR/, "se escucha sabiendo las palabras de las campañas");
+  await falso("/__vaciar");
+  await hablar("persona_o1", "ruido", "o_2");
+  await hasta(async () => (await run("persona_o1"))?.s === "HUMAN", "lo que no se entiende pasa a una persona");
+  await espera(1500);
+  assert.equal((await mensajes()).length, 0, "y no se inventa nada");
+  await hablar("persona_o1", "hola, sigo aquí", "o_3");
+  await falso("/__vaciar");
+  await hablar("persona_o2", "08", "o_4");
+  assert.match(JSON.stringify(await hasta(async () => (await mensajes())[0], "la campaña contesta a un audio")), /El recurso/);
+  await hablar("persona_o3", "empezar", "o_5", "ejemplo.test");
+  await espera(2500);
+  assert.equal(await run("persona_o3"), undefined, "nada que no esté en Instagram se descarga");
+  assert.equal((await q(`select count(*)::int n from "VoiceNote" where "contactId"='persona_o1'`))[0].n, 2, "con una persona contestando no se escucha");
+  const ficha = await (await fetch(`${BASE}/api/contacts/a1/persona_o1`, { headers: { cookie: "authjs.session-token=sesion-de-prueba" } })).json();
+  const historia = JSON.stringify(ficha);
+  assert.match(historia, /🎤 Audio: Empezar"/);
+  assert.match(historia, /🎤 Audio que no se entiende/);
+  await q(`update "FlowRun" set "contactName"='carla.estudio' where "contactId"='persona_o1'`);
+  const estado = JSON.parse(readFileSync(ESTADO, "utf8"));
+  writeFileSync(ESTADO, JSON.stringify({ ...estado, ids: { ...estado.ids, habla: "persona_o1" } }));
+  ok("los audios que manda la gente se escuchan, siguen como un texto y salen en su ficha; los que no se entienden pasan a una persona");
+}
+
 if (fase === "preparar") {
   await q(`insert into "User"(id,email,"updatedAt") values('u1','prueba@ejemplo.test',now())`);
   await q(`insert into "Workspace"(id,name,"ownerId","updatedAt") values('w1','Espacio de prueba','u1',now())`);
@@ -719,6 +755,7 @@ if (fase === "verificar") {
   await conversaciones(e);
   await inteligencia(e);
   await audiosYArranques(e);
+  await audiosRecibidos();
 
   const { salidas } = await falso("/__log");
   console.log("  intentos de salida fuera de Instagram:", JSON.stringify([...new Set(salidas.map((s) => s.host))]));

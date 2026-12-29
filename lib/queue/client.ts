@@ -82,6 +82,19 @@ export interface ProcessMessageJob {
   resendId?: string;
   /** Written as an answer to a story. */
   toStory?: boolean;
+  /** When Instagram delivered it, for one that took a while to get here (ms). */
+  receivedAt?: number;
+}
+
+/** An audio someone sent, on its way to being text (lib/voice/worker.ts). */
+export interface VoiceJob {
+  accountConnectionId: string;
+  instagramAccountId: string;
+  messageId: string;
+  senderId: string;
+  audioUrl: string;
+  receivedAt: number;
+  toStory?: boolean;
 }
 
 // A conversation that begins some minutes after a campaign's resource
@@ -140,4 +153,30 @@ export function getDMQueue(): Queue<DmQueueJob> {
     });
   }
   return dmQueue;
+}
+
+/**
+ * Message ids can contain characters BullMQ rejects in a job id (":" in
+ * particular). base64url encodes into exactly the allowed alphabet and stays
+ * injective: substituting invalid characters would let two distinct mids
+ * collapse onto one job id, silently dropping a reply.
+ */
+export const messageJobId = (instagramAccountId: string, messageId: string) =>
+  `message_${instagramAccountId}_${Buffer.from(messageId).toString("base64url")}`;
+
+export const VOICE_QUEUE = "voice-notes";
+let voiceQueue: Queue<VoiceJob> | null = null;
+
+/** Apart from the messages: each audio takes a while to listen to. */
+export function getVoiceQueue(): Queue<VoiceJob> {
+  voiceQueue ??= new Queue<VoiceJob>(VOICE_QUEUE, {
+    connection: getRedisConnection(),
+    defaultJobOptions: {
+      attempts: 3,
+      backoff: { type: "exponential", delay: 5000 },
+      removeOnComplete: { count: 200 },
+      removeOnFail: { count: 200 },
+    },
+  });
+  return voiceQueue;
 }

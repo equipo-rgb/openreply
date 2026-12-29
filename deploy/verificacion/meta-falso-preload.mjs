@@ -5,7 +5,7 @@
 // prueba también sirve para ver a qué servidores intenta hablar la aplicación.
 
 const FALSO = process.env.META_FALSO_URL ?? "http://127.0.0.1:4999";
-const META = new Set(["graph.instagram.com", "graph.facebook.com", "api.instagram.com"]);
+const META = new Set(["graph.instagram.com", "graph.facebook.com", "api.instagram.com", "lookaside.fbsbx.com", "openreply_voz"]);
 const LOCAL = new Set(["127.0.0.1", "localhost", "[::1]"]);
 const original = globalThis.fetch;
 

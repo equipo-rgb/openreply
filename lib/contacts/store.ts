@@ -7,6 +7,7 @@ import { readSaid } from "@/lib/flows/ai-queue";
 import { findStep, parseSteps, type FlowTrigger } from "@/lib/flows/definition";
 import { readAnswers } from "@/lib/flows/run";
 import { recipientTokens } from "@/lib/tracking/server";
+import { readNotes } from "@/lib/voice/notes";
 import type { Contact } from "./filter";
 
 const key = (accountId: string, personId: string) => `${accountId}:${personId}`;
@@ -135,12 +136,13 @@ export interface Moment {
 
 /** Everything that has happened with someone, most recent first. */
 export async function readHistory(accountId: string, personId: string): Promise<Moment[]> {
-  const [logs, clicks, runs] = await Promise.all([
+  const [notes, logs, clicks, runs] = await Promise.all([
+    readNotes(accountId, personId),
     prisma.dmLog.findMany({
       where: { instagramAccountId: accountId, commenterId: personId, status: { not: "SKIPPED_NO_MATCH" } },
       orderBy: { createdAt: "desc" },
       take: 200,
-      select: { createdAt: true, commentText: true, status: true, automation: { select: { name: true } } },
+      select: { createdAt: true, commentId: true, commentText: true, status: true, automation: { select: { name: true } } },
     }),
     prisma.linkClick.findMany({
       where: { instagramAccountId: accountId, recipientHash: { in: recipientTokens(personId) } },
@@ -156,10 +158,12 @@ export async function readHistory(accountId: string, personId: string): Promise<
     }),
   ]);
   const moments: Moment[] = [
+    // Listed once here, whatever was done with each.
+    ...[...notes.values()].map((note): Moment => ({ at: note.at.toISOString(), kind: "said", text: note.text })),
     ...logs.map((log): Moment => ({
       at: log.createdAt.toISOString(),
       kind: log.status === "FAILED" ? "failed" : "asked",
-      text: `${log.status === "FAILED" ? "Pidió, pero no le llegó," : "Pidió"} «${log.automation.name}» escribiendo «${log.commentText.slice(0, 120)}»`,
+      text: `${log.status === "FAILED" ? "Pidió, pero no le llegó," : "Pidió"} «${log.automation.name}» ${notes.has(log.commentId.slice(3)) ? "con un audio" : `escribiendo «${log.commentText.slice(0, 120)}»`}`,
     })),
     ...clicks.map((click): Moment => ({
       at: click.createdAt.toISOString(),
@@ -169,7 +173,7 @@ export async function readHistory(accountId: string, personId: string): Promise<
   ];
   for (const run of runs) {
     const steps = parseSteps(run.steps) ?? [];
-    moments.push({ at: run.createdAt.toISOString(), kind: "asked", text: `Empezó la conversación «${run.flow.name}»${HOW[run.flow.trigger](run.opening)}` });
+    moments.push({ at: run.createdAt.toISOString(), kind: "asked", text: `Empezó la conversación «${run.flow.name}»${HOW[run.flow.trigger](notes.has(run.startedBy) ? null : run.opening)}` });
     for (const send of run.sends)
       if (send.text)
         moments.push(
@@ -178,10 +182,10 @@ export async function readHistory(accountId: string, personId: string): Promise<
             : { at: send.createdAt.toISOString(), kind: "sent", text: send.text }
         );
     for (const answer of readAnswers(run.answers))
-      if (findStep(steps, answer.stepId)?.type === "question")
+      if (findStep(steps, answer.stepId)?.type === "question" && !notes.has(answer.inputId))
         moments.push({ at: answer.at, kind: "said", text: answer.value });
     for (const turn of run.aiTurns)
-      for (const said of readSaid(turn.said)) moments.push({ at: said.at, kind: "said", text: said.text });
+      for (const said of readSaid(turn.said).filter((line) => !notes.has(line.id))) moments.push({ at: said.at, kind: "said", text: said.text });
   }
   return moments.sort((a, b) => b.at.localeCompare(a.at));
 }

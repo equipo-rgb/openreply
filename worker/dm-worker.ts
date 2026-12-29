@@ -6,10 +6,12 @@ import { noteAutomaticTexts } from "@/lib/flows/human-reply";
 import { sweepAiTurns } from "@/lib/flows/ai-turns";
 import { sweepResends } from "@/lib/flows/resend";
 import { sweepFlows } from "@/lib/flows/run";
+import { createVoiceWorker } from "@/lib/voice/worker";
 import os from "node:os";
 
 noteAutomaticTexts();
 const worker = createDMWorker();
+const voiceWorker = createVoiceWorker();
 const startedAt = new Date().toISOString();
 const HEARTBEAT_INTERVAL_MS = 30_000;
 // Polling safety net for comments that webhooks miss. Runs in the worker because
@@ -66,7 +68,7 @@ async function shutdown(signal: string) {
   console.log(`[DM Worker] ${signal} received, closing worker`);
   clearInterval(heartbeatTimer);
   clearInterval(pollTimer);
-  await worker.close();
+  await Promise.all([worker.close(), voiceWorker.close()]);
   process.exit(0);
 }
 

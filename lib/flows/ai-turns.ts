@@ -13,6 +13,7 @@ import { NoAnswer, think, type Decision, type Line } from "@/lib/ai/think";
 import { prisma } from "@/lib/db/client";
 import { sendDirectMessage } from "@/lib/instagram/provider";
 import { avisarPropuestas } from "@/lib/vigilancia/conversaciones";
+import { readNotes } from "@/lib/voice/notes";
 import { queueTurn, readSaid } from "./ai-queue";
 import { findStep, openingLine, parseSteps, type AiStep } from "./definition";
 import { knownTags } from "./tags";
@@ -51,22 +52,25 @@ export async function readConversation(instagramAccountId: string, contactId: st
       aiTurns: true,
     },
   });
+  const notes = await readNotes(instagramAccountId, contactId);
+  // An audio says so: a word may have been misheard.
+  const words = (id: string, text: string) => notes.get(id)?.text ?? text;
   const lines: Array<Line & { at: number }> = [];
   for (const run of runs) {
     const steps = parseSteps(run.steps) ?? [];
     lines.push({
       from: "person",
       at: run.createdAt.getTime(),
-      text: openingLine(run.flow.trigger, run.opening, run.flow.keywords),
+      text: openingLine(run.flow.trigger, run.opening && words(run.startedBy, run.opening), run.flow.keywords),
     });
     for (const send of run.sends)
       if (send.text) lines.push({ from: "account", at: send.createdAt.getTime(), text: send.text });
     for (const answer of readAnswers(run.answers))
       if (findStep(steps, answer.stepId)?.type === "question")
-        lines.push({ from: "person", at: Date.parse(answer.at), text: answer.value });
+        lines.push({ from: "person", at: Date.parse(answer.at), text: words(answer.inputId, answer.value) });
     for (const turn of run.aiTurns)
       for (const said of readSaid(turn.said))
-        lines.push({ from: "person", at: Date.parse(said.at), text: said.text });
+        lines.push({ from: "person", at: Date.parse(said.at), text: words(said.id, said.text) });
   }
   return lines.sort((a, b) => a.at - b.at).map(({ from, text }) => ({ from, text }));
 }

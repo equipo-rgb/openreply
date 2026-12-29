@@ -339,6 +339,16 @@ async function leaveToPerson(row: Resend, account: Account, reason: string) {
   await avisarReenvios();
 }
 
+/** We asked which one it was, and the answer is an audio nobody can make out. */
+export async function unheardResend(instagramAccountId: string, contactId: string) {
+  const row = await prisma.resend.findFirst({
+    where: { instagramAccountId, contactId, status: "ASKED", updatedAt: { gt: new Date(Date.now() - WINDOW_MS) } },
+    orderBy: { createdAt: "desc" },
+    include: { instagramAccount: true },
+  });
+  if (row) await leaveToPerson(row, row.instagramAccount, "le he preguntado cuál era y ha contestado con un audio que no se entiende");
+}
+
 /** Runs every few minutes: what a lost job left behind. */
 export async function sweepResends() {
   const now = Date.now();

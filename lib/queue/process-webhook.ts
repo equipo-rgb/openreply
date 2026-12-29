@@ -1,7 +1,7 @@
 import { prisma } from '@/lib/db/client';
-import { getDMQueue, MESSAGE_JOB_NAME, POSTBACK_JOB_NAME } from '@/lib/queue/client';
+import { getDMQueue, getVoiceQueue, MESSAGE_JOB_NAME, messageJobId, POSTBACK_JOB_NAME } from '@/lib/queue/client';
 import { pauseAfterHumanReplies } from '@/lib/flows/human-reply';
-import { parseCommentEvents, parseEchoEvents, parseMessageEvents, parsePostbackEvents, parseReadEvents } from '@/lib/meta/webhook';
+import { parseAudioEvents, parseCommentEvents, parseEchoEvents, parseMessageEvents, parsePostbackEvents, parseReadEvents } from '@/lib/meta/webhook';
 import { Prisma, type InstagramProvider } from '@/app/generated/prisma/client';
 
 const OPENING_DM_READ_FALLBACK_DELAY_MS = 5 * 60 * 1000;
@@ -119,13 +119,7 @@ export async function processInstagramWebhook({ payload: incoming, provider, wor
           ...(event.toStory ? { toStory: true } : {}),
         },
         {
-          // Message ids can contain characters BullMQ rejects in a job id (":"
-          // in particular). base64url encodes into exactly the allowed alphabet
-          // and stays injective — substituting invalid characters would let two
-          // distinct mids collapse onto one job id, silently dropping a reply.
-          jobId: `message_${event.instagramAccountId}_${Buffer.from(
-            event.messageId
-          ).toString("base64url")}`,
+          jobId: messageJobId(event.instagramAccountId, event.messageId),
         }
       );
 
@@ -135,6 +129,18 @@ export async function processInstagramWebhook({ payload: incoming, provider, wor
           data: { workspaceId: account.workspaceId },
         });
       }
+    }
+
+    // D-IA: an audio is listened to first, and then goes on as a message.
+    for (const { instagramAccountId, ...event } of parseAudioEvents(payload as Parameters<typeof parseAudioEvents>[0])) {
+      const account = accountMap.get(instagramAccountId);
+      if (!account) continue;
+      await getVoiceQueue().add(
+        "listen",
+        { ...event, instagramAccountId, accountConnectionId: account.id, receivedAt: Date.now() },
+        { jobId: messageJobId(instagramAccountId, event.messageId) }
+      );
+      await prisma.webhookEvent.update({ where: { id: webhookEvent.id }, data: { workspaceId: account.workspaceId } });
     }
 
     // If a user reads the opening DM and never taps the button, deliver the

@@ -26,6 +26,7 @@ const PERMISO = {
 };
 const usados = new Set();
 let pases = 0;
+let pistas = [];
 
 // Cambia la nota firmada por OpenReply por un pase, comprobándola como lo hace
 // Claude: con la clave pública que sirve la propia web.
@@ -88,7 +89,7 @@ createServer(async (req, res) => {
     res.end(JSON.stringify(dato));
   };
 
-  if (url.pathname === "/__log") return json(200, { llamadas, salidas, pases });
+  if (url.pathname === "/__log") return json(200, { llamadas, salidas, pases, pistas });
   if (url.pathname === "/__vaciar") {
     llamadas = [];
     return json(200, {});
@@ -107,6 +108,25 @@ createServer(async (req, res) => {
   }
 
   if (url.pathname.startsWith("/claude/")) return json(...(await claude(req, url, cuerpo)));
+
+  // Un audio de mentira es lo que se dice en él, y el Whisper falso lo repite.
+  if (url.pathname.startsWith("/lookaside.fbsbx.com/")) {
+    if (!url.searchParams.has("ya")) {
+      res.writeHead(302, { location: `https://lookaside.fbsbx.com${url.pathname.slice(21)}${url.search}&ya=1` });
+      return res.end();
+    }
+    res.writeHead(200, { "content-type": "audio/mp4" });
+    return res.end(`DICE[${url.searchParams.get("dice")}]`);
+  }
+  if (url.pathname === "/openreply_voz/inference") {
+    const dicho = cuerpo.match(/DICE\[(.*?)\]/)?.[1] ?? "";
+    pistas.push(cuerpo.match(/name="prompt"\s+([^\r]*)/)?.[1] ?? "");
+    const ruido = dicho === "ruido";
+    return json(200, {
+      duration: 4, language_probabilities: ruido ? { nn: 0.78, es: 0.007 } : { es: 0.99 },
+      segments: [{ text: ` ${ruido ? "Suscríbete" : dicho}`, avg_logprob: -0.2 }],
+    });
+  }
 
   // /graph.instagram.com/v25.0/<nodo>/<borde>
   const [host, ...resto] = url.pathname.split("/").filter(Boolean);

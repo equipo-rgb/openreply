@@ -19,6 +19,7 @@ if (ids.conIa)
   Object.assign(PANTALLAS, { ia: "/ai", contactos: "/contacts", contacto: "/contacts/a1/persona_ia1", "conversacion-ia": `/flows/${ids.conIa}` });
 if (ids.conAudio)
   Object.assign(PANTALLAS, { "conversacion-audio": `/flows/${ids.conAudio}`, "conversacion-historia": `/flows/${ids.deHistoria}` });
+if (ids.habla) PANTALLAS["contacto-audio"] = `/contacts/a1/${ids.habla}`;
 // Con un micrófono de mentira que pita, para grabar de verdad en el editor.
 const navegador = await chromium.launch({ args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"] });
 const errores = [];

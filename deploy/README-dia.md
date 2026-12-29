@@ -74,6 +74,13 @@ mensaje espera respuesta o no sale de sus botones (`lib/flows/edit.ts`).
   la tabla `FlowAudio` e Instagram se los baja de `/api/audios/<id>.wav`, que es pública
   y no se puede adivinar. Los que no usa ninguna conversación se borran solos a los dos
   días. No funcionan con Zernio.
+- **Audios que manda la gente** (`lib/voice/`). Se convierten en texto con Whisper en
+  el propio servidor y siguen como si los hubieran escrito: palabras clave, respuestas,
+  IA y «no me llega». El audio no se guarda ni sale a otra empresa; lo dicho queda en la
+  tabla `VoiceNote` y se ve en la ficha de la persona. Si no se entiende (ruido, otro
+  idioma, más de dos minutos) no se inventa nada: la conversación abierta pasa a una
+  persona. No se escuchan los de quien ya habla con una persona, ni más de diez por hora
+  de la misma. Van en su propia cola, de uno en uno, para que las campañas no esperen.
 - **Aviso.** Cuando alguien queda esperando a una persona, sale en Slack con lo que
   ha contestado.
 - **Instalación.** Parar `worker` antes de desplegar `web`: la versión nueva del
@@ -123,6 +130,28 @@ así que la versión anterior sigue funcionando sobre la misma base.
 - **Contactos.** Juntan campañas, conversaciones, clics y respuestas de cada persona,
   también lo anterior a esta versión. Los clics por persona solo existen desde el 29 de
   diciembre de 2026: antes no se guardaba quién pulsaba.
+
+## El servicio que escucha los audios
+
+[whisper.cpp](https://github.com/ggml-org/whisper.cpp) (MIT) con el modelo `small`, sin
+claves ni cuotas. Ocupa unos 850 MB de memoria y, con dos núcleos, tarda unos 12 segundos
+en un audio corto y 35 en uno de medio minuto largo. No se publica a internet: solo lo ve
+el worker, en `http://openreply_voz:8080` (se cambia con `VOICE_URL`). Se crea una vez, por
+SSH, y EasyPanel no lo toca:
+
+```bash
+IMG=ghcr.io/ggml-org/whisper.cpp:main   # mejor fijada por su sha256
+docker volume create openreply_voz_modelos
+docker run --rm -v openreply_voz_modelos:/models $IMG "/app/models/download-ggml-model.sh small /models"
+docker service create --name openreply_voz --network easypanel-openreply \
+  --user 65534:65534 --read-only --cap-drop ALL --limit-cpu 2 --limit-memory 1500M \
+  --mount type=volume,source=openreply_voz_modelos,destination=/models,readonly \
+  --mount type=tmpfs,destination=/tmp,tmpfs-size=67108864 \
+  $IMG "cd /tmp && exec whisper-server --host 0.0.0.0 --port 8080 -m /models/ggml-small.bin -t 2 --convert"
+```
+
+Sin este servicio todo lo demás funciona igual y cada audio cuenta como uno que no se
+entiende. Para dejar de escuchar: `docker service rm openreply_voz`.
 
 ## Cómo actualizar desde el original
 

@@ -459,6 +459,47 @@ export async function handOver(tx: Tx, run: FlowRun, extra: Prisma.FlowRunUpdate
   return true;
 }
 
+/**
+ * An audio that could not be understood. True when a conversation was open:
+ * whoever sent it is waiting, so a person takes it from there.
+ */
+export async function handleUnheard({
+  instagramAccountId,
+  contactId,
+  inputId,
+}: {
+  instagramAccountId: string;
+  contactId: string;
+  inputId: string;
+}): Promise<boolean> {
+  const decision = await decide(instagramAccountId, contactId, async (tx) => {
+    const now = new Date();
+    const run = await openRun(tx, instagramAccountId, contactId, now);
+    if (!run) return IGNORE;
+    if (run.status === "ACTIVE") return { kind: "busy" };
+    const contact = await tx.flowContact.findUnique({
+      where: { instagramAccountId_contactId: { instagramAccountId, contactId } },
+    });
+    if (contact?.optedOutAt || (contact?.pausedUntil && contact.pausedUntil > now)) return IGNORE;
+    const reason: FlowAnswer = {
+      stepId: run.stepId ?? "",
+      saveAs: "Motivo",
+      value: "Ha mandado un audio que no se entiende",
+      option: null,
+      inputId,
+      at: now.toISOString(),
+    };
+    await tx.flowRun.update({ where: { id: run.id }, data: { status: "ACTIVE" } });
+    await handOver(tx, run, { answers: [...readAnswers(run.answers), reason] as unknown as Prisma.InputJsonValue });
+    await tx.aiTurn.updateMany({
+      where: { runId: run.id, status: { in: ["WAITING", "THINKING", "REVIEW"] } },
+      data: { status: "DISCARDED" },
+    });
+    return HANDLED;
+  });
+  return decision.kind === "handled";
+}
+
 export async function tagContact(tx: Tx, instagramAccountId: string, contactId: string, tags: string[]) {
   for (const tag of new Set(tags))
     await tx.flowContact.updateMany({

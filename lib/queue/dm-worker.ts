@@ -1494,7 +1494,7 @@ async function processFollowUp(job: Job<ProcessFollowUpJob>): Promise<void> {
 async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
   const { instagramAccountId, messageId, senderId, resendId } = job.data;
   let { messageText } = job.data;
-  let receivedAt = new Date(job.timestamp);
+  let receivedAt = new Date(job.data.receivedAt ?? job.timestamp);
 
   // D-IA: someone who says a resource never arrived waits a little first.
   // Accounts without this switched on skip it untouched.

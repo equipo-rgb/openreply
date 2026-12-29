@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "crypto";
+import { isInstagramMedia } from "@/lib/voice/whisper";
 
 export function verifyWebhookSignature(
   payload: string,
@@ -82,7 +83,7 @@ interface WebhookEntry {
       is_echo?: boolean;
       is_deleted?: boolean;
       is_unsupported?: boolean;
-      attachments?: Array<{ type?: string }>;
+      attachments?: Array<{ type?: string; payload?: { url?: string } }>;
       reply_to?: { mid?: string; story?: { id?: string } };
     };
   }>;
@@ -242,6 +243,31 @@ export function parseMessageEvents(
   }
 
   return events;
+}
+
+/** D-IA: audios people send. They come without text, so the rest ignores them. */
+export function parseAudioEvents(
+  payload: WebhookPayload
+): Array<{ instagramAccountId: string; messageId: string; senderId: string; audioUrl: string; toStory?: boolean }> {
+  if (payload.object !== "instagram") return [];
+  return (payload.entry ?? []).flatMap((entry) =>
+    (entry.messaging ?? []).flatMap(({ message, sender }) => {
+      if (!message?.mid || message.text?.trim()) return [];
+      if (message.is_echo || message.is_deleted || message.is_unsupported) return [];
+      if (!entry.id || !sender?.id || sender.id === entry.id) return [];
+      const audioUrl = message.attachments?.find((item) => item.type === "audio")?.payload?.url;
+      if (!audioUrl || !isInstagramMedia(audioUrl)) return [];
+      return [
+        {
+          instagramAccountId: entry.id,
+          messageId: message.mid,
+          senderId: sender.id,
+          audioUrl,
+          ...(message.reply_to?.story ? { toStory: true } : {}),
+        },
+      ];
+    })
+  );
 }
 
 /**
