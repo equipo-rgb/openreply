@@ -915,6 +915,7 @@ describe.skipIf(!DATABASE_URL)("the AI in a conversation, on a real Postgres", (
       await due();
       await backdate(1);
       const { id } = await run();
+      await state.db.flowRun.update({ where: { id }, data: { createdAt: new Date(Date.now() - 3_600_000) } });
       await state.db.flowSend.create({ data: { id: `${id}:nudge`, runId: id, text: "Sigues por ahi?", status: "SENT" } });
       await say(null, { receivedAt: Date.now() - 1000 });
       expect((await run()).status).toBe("HUMAN");
