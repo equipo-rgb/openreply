@@ -138,12 +138,14 @@ const STRANGE = /(?=\p{L})[^a-zñáéíóúü]|(?=\p{N})\D/iu;
 /** Everyday words of other languages, some of them close to Spanish. */
 const FOREIGN =
   /(?<!\p{L})(?:the|and|you|your|with|for|we|is|are|non|che|gli|della|sono|il|per|com|sem|pra|seu|sua|isso|voce|nao|vous|nous|avec|pour|des|est|et|und|nicht|wir|der|das|amb|els)(?!\p{L})/iu;
+/** «les» is French too: it only counts as Spanish next to a word French does not have. */
+const FRENCH_LES = /(?<!\p{L})les(?!\p{L})/iu;
+const NOT_FRENCH = /ñ|(?<!\p{L})(?:cómo|como|ha|han|hay|para|por|los|ahora|cuando|pero|muy|puedes|puede|gracias|gente)(?!\p{L})/iu;
 const SPANISH =
-  /[ñ¿¡]|(?<!\p{L})(?:que|qué|de|del|el|la|los|las|en|es|un|una|lo|te|tu|tú|sin|problema|para|por|con|si|sí|ya|más|cómo|gracias|hola|genial|vale|perfecto|claro|bueno|puedes|puedo|quieres|tienes|eres|eso|esto|está|son|va|hace|falta|no|me|a|y|o|al|le|se|como|cuando|donde|habeis|habéis|has|he|pero|algo|ni|muy|todo|puede|pueden|podemos|bastante|principio|mucho|mucha|poco|alguien|así|asi|entonces|estar|tener|hacer|empezar|aprender|trabajo|negocio|tienda|tarea|tareas|pues|vamos|cuenta|gusta|gustaría|gustaria|prefieres|probado|todavía|todavia|siempre|después|despues|luego|otro|otra|hemos|aunque|mismo|misma|días|dia|día|tiempo|aún|sigue|sigues|llevas|dices|usas|haces|ahora|aqui|aquí|porque|tengo|tiene|estoy|estas|estás|esta|soy|hay|nos|os|cual|cuál|quien|quién|veces|tambien|también|buenas|dime|cuentame|cuéntame|mira|hasta|desde|este|ese|necesito|necesitas|necesita|saber|sabes|tranqui|tranquilo|tranquila|quiero|quiere|queréis|quereis|enseño|enseñarte|miro|mirarlo|escribo|escribes|escríbeme|escribeme|contarme|ayudo|ayudar|ayudarte|empiezo|empieza|empezamos|empresa|primero|mejor|buena|buenos|mañana|semana|enlace|dedicas|dedica|dedicáis|dedicais|llamas|vídeos|videos|nada|nunca|normal|código|codigo|programar)(?!\p{L})/giu;
+  /[ñ¿¡]|(?<!\p{L})(?:que|qué|de|del|el|la|los|las|en|es|un|una|lo|te|tu|tú|sin|problema|para|por|con|si|sí|ya|más|cómo|gracias|hola|genial|guay|vale|perfecto|claro|bueno|puedes|puedo|quieres|tienes|eres|eso|esto|está|son|va|hace|falta|no|me|a|y|o|al|le|se|como|cuando|donde|habeis|habéis|has|he|pero|algo|ni|muy|todo|puede|pueden|podemos|bastante|principio|mucho|mucha|poco|alguien|así|asi|entonces|estar|tener|hacer|empezar|aprender|trabajo|negocio|tienda|tarea|tareas|pues|vamos|cuenta|gusta|gustaría|gustaria|prefieres|probado|todavía|todavia|siempre|después|despues|luego|otro|otra|hemos|aunque|mismo|misma|días|dia|día|tiempo|aún|sigue|sigues|llevas|dices|usas|haces|ahora|aqui|aquí|porque|tengo|tiene|estoy|estas|estás|esta|soy|hay|nos|os|cual|cuál|quien|quién|veces|tambien|también|buenas|dime|cuentame|cuéntame|mira|hasta|desde|este|ese|necesito|necesitas|necesita|saber|sabes|tranqui|tranquilo|tranquila|quiero|quiere|queréis|quereis|enseño|enseñarte|miro|mirarlo|escribo|escribes|escríbeme|escribeme|contarme|ayudo|ayudar|ayudarte|empiezo|empieza|empezamos|empresa|primero|mejor|buena|buenos|mañana|semana|enlace|dedicas|dedica|dedicáis|dedicais|llamas|vídeos|videos|nada|nunca|normal|código|codigo|programar)(?!\p{L})/giu;
 
 /** «Tengo 2 preguntas»: says nothing about what is on offer. */
-const HARMLESS =
-  /(?<![\p{L}\p{N}.,])(?:(?:[1-9]|dos|tres|mil)\s+(?:preguntas?|cosas?|cositas?|opciones)(?!\p{L})|(?:siendo|sois)\s+(?:[1-9]|dos|tres|cuatro|cinco)(?=\s*(?:[,.!?]|$|y\s|personas?(?!\p{L}))))/giu;
+const HARMLESS = /(?<![\p{L}\p{N}.,])(?:[1-9]|dos|tres)\s+(?:preguntas?|cosas?|cositas?|opciones)(?!\p{L})/giu;
 /** Money, figures and promises: what only the owner can put into words. Without accents: see `fold`. */
 const SENSITIVE = [
   /[\p{N}\p{Sc}%]/u,
@@ -213,7 +215,8 @@ export function findProblem(message: string, action: Decision["action"], knowled
     // The lists above only cover Spanish well, so anything else waits for a person.
     const words = sentence.match(/\p{L}+/gu)?.length ?? 0;
     const spanish = sentence.match(SPANISH)?.length ?? 0;
-    if (STRANGE.test(sentence) || FOREIGN.test(sentence) || spanish * 4 < words) return "No parece español";
+    const french = FRENCH_LES.test(sentence) && !NOT_FRENCH.test(sentence);
+    if (STRANGE.test(sentence) || FOREIGN.test(sentence) || french || spanish * 4 < words) return "No parece español";
   }
   if (new TextEncoder().encode(message).length > 700) return "Es demasiado largo";
   return null;

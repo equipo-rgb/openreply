@@ -56,10 +56,10 @@ describe("what the AI may say", () => {
     expect(findProblem("Son 500 euros", "reply", knowledge.about)).toContain("500");
     expect(findProblem("Claro. El curso cuesta 1.200 € y dura 4 semanas. ¿Te encaja?", "reply", knowledge.about)).toBeNull();
     expect(findProblem("Tengo 2 preguntas para ti", "reply", "")).toBeNull();
-    expect(findProblem("Vale, siendo dos, se te va el día. Cómo les contestáis ahora, a mano uno a uno?", "reply", "")).toBeNull();
+    expect(findProblem("Cómo les contestáis ahora, a mano uno a uno?", "reply", "")).toBeNull();
     expect(findProblem("Sin problema!", "reply", "")).toBeNull();
-    expect(findProblem("Siendo 5 euros, vale", "reply", "")).toContain("dinero");
-    expect(findProblem("Siendo dos mil, vale", "reply", "")).toContain("dinero");
+    expect(findProblem("Siendo dos, uno entra sin nada", "reply", "")).toContain("dinero");
+    expect(findProblem("Si tu es la, on te les rend", "reply", "")).toBe("No parece español");
     expect(findProblem("No, no hace falta saber programar. ¿A qué te dedicas?", "reply", "")).toBeNull();
   });
   it.each([
