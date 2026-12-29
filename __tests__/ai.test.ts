@@ -61,6 +61,19 @@ describe("what the AI may say", () => {
     expect(findProblem("Vale, cada cita que se pierde es un hueco que cuesta llenar. Cómo lo haces ahora?", "reply", "")).toBeNull();
     expect(findProblem("No te cuesta empezar, y luego ya vemos", "reply", "")).toContain("no son tuyas");
     expect(findProblem("Eso cuesta llevarlo 90 al mes", "reply", "")).not.toBeNull();
+    // The same words, turned into a claim about the price.
+    for (const claim of [
+      "Con nosotros nunca cuesta empezar",
+      "Apenas cuesta empezar con esto",
+      "Es algo que cuesta llevar menos que un café",
+      "Es un sistema que cuesta mantener lo mismo que una cena",
+      "Es un sistema que apenas cuesta mantener",
+      "Es un sistema que cuesta mantener, menos que un café",
+      "Solo cuesta arrancar",
+      "Lo que cuesta llevar es muy poco",
+      "Cuesta empezar muy poquito",
+    ])
+      expect(findProblem(claim, "reply", ""), claim).toContain("no son tuyas");
     expect(findProblem("Siendo dos, uno entra sin nada", "reply", "")).toContain("dinero");
     expect(findProblem("Si tu es la, on te les rend", "reply", "")).toBe("No parece español");
     expect(findProblem("No, no hace falta saber programar. ¿A qué te dedicas?", "reply", "")).toBeNull();
