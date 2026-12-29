@@ -64,6 +64,37 @@ respuesta o no sale de sus botones (`lib/flows/edit.ts`).
 - **Instalación.** Parar `worker` antes de desplegar `web`: la versión nueva del
   worker necesita las tablas nuevas. La versión anterior las ignora.
 
+## La IA y los contactos
+
+Propio de D-IA: `lib/ai/`, `lib/contacts/`, `lib/flows/ai-*.ts`, pantallas `/ai` y
+`/contacts`. La migración `20261229180000_contacts_ai` solo añade tablas y columnas,
+así que la versión anterior sigue funcionando sobre la misma base.
+
+- **La clave es de cada cuenta.** Se crea en la consola de Claude, se pega en `/ai` y
+  se guarda cifrada con `ENCRYPTION_KEY`. No se lee ninguna del servidor. Una
+  suscripción de Claude no sirve: hace falta saldo de API.
+- **Cómo contesta.** Espera un rato al azar entre el mínimo y el máximo elegidos (de
+  45 a 150 segundos de fábrica) y responde de una vez a todo lo que se haya escrito
+  mientras. Solo puede hacer cuatro cosas: contestar, elegir una salida de la caja,
+  dejárselo a una persona o callarse. Los enlaces los mandan siempre las cajas fijas.
+- **Avisa de que es una IA**, una vez al día por persona. Lo pone el programa y no se
+  puede quitar: el artículo 50 del reglamento europeo de IA obliga desde el 2 de
+  agosto de 2026.
+- **Visto bueno.** De fábrica cada respuesta espera en `/ai`. Aunque se active que
+  conteste sola, se quedan esperando las que lleven enlaces, teléfonos, cuentas,
+  cantidades, plazos o promesas que no estén en lo que se le ha contado, y las que no
+  estén en español (`findProblem` en `lib/ai/think.ts`). El filtro reduce el riesgo,
+  no lo elimina: no entiende el sentido de una frase.
+- **Topes.** Mensajes por caja, mensajes por persona al día y gasto diario por cuenta,
+  en céntimos de dólar. Al llegar a uno, o si Claude falla, la conversación sale por
+  la flecha «si no lo consigue» o pasa a una persona. Con varias respuestas a la vez el
+  gasto puede pasarse del tope lo que cuesten las que ya estaban en marcha.
+- **Avisos.** Slack dice cuántas respuestas esperan y de qué cuenta, nunca lo que se ha
+  escrito, porque el canal es común a toda la instalación.
+- **Contactos.** Juntan campañas, conversaciones, clics y respuestas de cada persona,
+  también lo anterior a esta versión. Los clics por persona solo existen desde el 29 de
+  diciembre de 2026: antes no se guardaba quién pulsaba.
+
 ## Cómo actualizar desde el original
 
 1. Copia de trabajo aparte: `git worktree add ../openreply-upgrade -b dia-<nombre> dia`
