@@ -556,7 +556,20 @@ if (fase === "rollback") {
   const e = JSON.parse(readFileSync(ESTADO, "utf8"));
   await falso("/__config", { reeles: e.viejos, comentarios: {}, fallar: null });
   await sano();
+  // NOD la contesta la conversación mientras esté encendida: aquí se miran solo
+  // las campañas, y después las conversaciones.
+  await q(`update "Flow" set "isActive"=false`);
   assert.deepEqual(await disparar(e.ids, "v3", ":open"), e.referencia);
+  await q(`update "Flow" set "isActive"=true where id=any($1)`, [[e.ids.conversacion, e.ids.conIa]]);
+  const mensajes = async () => (await enviados()).filter((l) => l.borde === "messages");
+  await falso("/__vaciar");
+  await escribir("persona_v1", "empezar", "v_1");
+  await hasta(async () => (await mensajes()).length === 1, "conversación sin IA tras volver");
+  // La versión de antes no conoce la caja de la IA: calla y no estorba.
+  await falso("/__vaciar");
+  await escribir("persona_v2", "hablamos", "v_2");
+  await espera(3000);
+  assert.equal((await mensajes()).length, 0);
   const r = await crear("tras-volver", { ...CAMPANAS.simple, keywords: ["VUELTA"] });
   assert.equal(r.estado, 201);
   ok("la versión de vuelta atrás funciona con la base migrada y con los botones de la nueva");
