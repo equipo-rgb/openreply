@@ -64,7 +64,7 @@ await Promise.all(
     await ajustes.setViewportSize({ width: viewport.width, height: 3200 });
     await ajustes.goto(`${BASE}/ai`, { waitUntil: "load" });
     await ajustes.getByRole("button", { name: /^No supo contestar/ }).click({ timeout: 15_000 });
-    await ajustes.getByText("¿Se puede pagar a plazos?").first().waitFor({ timeout: 15_000 });
+    await ajustes.getByText("¿Hay parking?").first().waitFor({ timeout: 15_000 });
     await ajustes.waitForTimeout(500);
     await ajustes.screenshot({ path: `${carpeta}/${tam}-ia-no-supo.png` });
     await ajustes.getByRole("button", { name: "Configurar" }).click({ timeout: 15_000 });
