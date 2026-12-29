@@ -172,7 +172,7 @@ export function getVoiceQueue(): Queue<VoiceJob> {
   voiceQueue ??= new Queue<VoiceJob>(VOICE_QUEUE, {
     connection: getRedisConnection(),
     defaultJobOptions: {
-      attempts: 3,
+      attempts: 8,
       backoff: { type: "exponential", delay: 5000 },
       removeOnComplete: { count: 200 },
       removeOnFail: { count: 200 },

@@ -68,7 +68,7 @@ async function shutdown(signal: string) {
   console.log(`[DM Worker] ${signal} received, closing worker`);
   clearInterval(heartbeatTimer);
   clearInterval(pollTimer);
-  await Promise.all([worker.close(), voiceWorker.close()]);
+  await Promise.all([worker.close(), voiceWorker.close(true)]);
   process.exit(0);
 }
 

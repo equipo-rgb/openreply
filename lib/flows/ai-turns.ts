@@ -13,7 +13,7 @@ import { NoAnswer, think, type Decision, type Line } from "@/lib/ai/think";
 import { prisma } from "@/lib/db/client";
 import { sendDirectMessage } from "@/lib/instagram/provider";
 import { avisarPropuestas } from "@/lib/vigilancia/conversaciones";
-import { readNotes } from "@/lib/voice/notes";
+import { readNotes, tellApart } from "@/lib/voice/notes";
 import { queueTurn, readSaid } from "./ai-queue";
 import { findStep, openingLine, parseSteps, type AiStep } from "./definition";
 import { knownTags } from "./tags";
@@ -54,7 +54,7 @@ export async function readConversation(instagramAccountId: string, contactId: st
   });
   const notes = await readNotes(instagramAccountId, contactId);
   // An audio says so: a word may have been misheard.
-  const words = (id: string, text: string) => notes.get(id)?.text ?? text;
+  const words = (id: string, text: string) => tellApart(notes, id, text).marked;
   const lines: Array<Line & { at: number }> = [];
   for (const run of runs) {
     const steps = parseSteps(run.steps) ?? [];

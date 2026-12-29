@@ -80,7 +80,7 @@ mensaje espera respuesta o no sale de sus botones (`lib/flows/edit.ts`).
   tabla `VoiceNote` y se ve en la ficha de la persona. Si no se entiende (ruido, otro
   idioma, más de dos minutos) no se inventa nada: la conversación abierta pasa a una
   persona. No se escuchan los de quien ya habla con una persona, ni más de diez por hora
-  de la misma. Van en su propia cola, de uno en uno, para que las campañas no esperen.
+  de la misma: si manda más con una conversación abierta, también pasa a una persona. Van en su propia cola, de uno en uno, para que las campañas no esperen.
 - **Aviso.** Cuando alguien queda esperando a una persona, sale en Slack con lo que
   ha contestado.
 - **Instalación.** Parar `worker` antes de desplegar `web`: la versión nueva del

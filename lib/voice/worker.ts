@@ -14,6 +14,8 @@ import { download, transcribe } from "./whisper";
 
 /** Enough for anyone talking, and nobody can keep the server busy alone. */
 const MAX_PER_HOUR = 10;
+/** Fewer than the job has, so that telling a person can be tried again too. */
+const LISTEN_ATTEMPTS = 5;
 
 /** The words that matter to this account, or null when nothing would answer. */
 async function wordsToListenFor(accountId: string, contactId: string): Promise<string[] | null> {
@@ -44,10 +46,14 @@ export async function listen(data: VoiceJob, lastAttempt: boolean): Promise<void
   if (!note) {
     const words = await wordsToListenFor(instagramAccountId, contactId);
     if (!words) return;
+    // Counted from when this one arrived: a long queue must not let more through.
     const lately = await prisma.voiceNote.count({
-      where: { instagramAccountId, contactId, createdAt: { gt: new Date(Date.now() - 60 * 60_000) } },
+      where: { instagramAccountId, contactId, createdAt: { gt: new Date(receivedAt - 60 * 60_000) } },
     });
-    if (lately >= MAX_PER_HOUR) return;
+    if (lately >= MAX_PER_HOUR) {
+      await handleUnheard({ instagramAccountId, contactId, inputId: messageId, receivedAt: createdAt });
+      return;
+    }
     let text: string | null = null;
     try {
       text = await transcribe(await download(data.audioUrl), words);
@@ -58,8 +64,8 @@ export async function listen(data: VoiceJob, lastAttempt: boolean): Promise<void
     note = await prisma.voiceNote.create({ data: { id: messageId, instagramAccountId, contactId, text, createdAt } });
   }
   if (note.text === null) {
-    if (!(await handleUnheard({ instagramAccountId, contactId, inputId: messageId })))
-      await unheardResend(instagramAccountId, contactId);
+    if (!(await handleUnheard({ instagramAccountId, contactId, inputId: messageId, receivedAt: createdAt })))
+      await unheardResend(instagramAccountId, contactId, createdAt);
     return;
   }
   await getDMQueue().add(
@@ -80,8 +86,9 @@ export async function listen(data: VoiceJob, lastAttempt: boolean): Promise<void
 export function createVoiceWorker(): Worker<VoiceJob> {
   const worker = new Worker<VoiceJob>(
     VOICE_QUEUE,
-    (job: Job<VoiceJob>) => listen(job.data, job.attemptsMade + 1 >= (job.opts.attempts ?? 1)),
-    { connection: getRedisConnection(), concurrency: 1 }
+    (job: Job<VoiceJob>) => listen(job.data, job.attemptsMade + 1 >= LISTEN_ATTEMPTS),
+    // Whatever a restart cuts short is picked up again.
+    { connection: getRedisConnection(), concurrency: 1, maxStalledCount: 3 }
   );
   worker.on("failed", (job, error) => console.error(`[Voice] Job ${job?.id} failed (attempt ${job?.attemptsMade}):`, error.message));
   worker.on("error", (error) => console.error("[Voice] Worker error:", error.message));

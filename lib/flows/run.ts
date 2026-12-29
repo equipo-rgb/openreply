@@ -321,6 +321,9 @@ export async function handleFlowMessage(
     // 3. The word on its own always works, even after a person stepped in:
     //    nobody writes it alone by accident.
     if (exact) {
+      // An audio takes a while: they may have written the word meanwhile.
+      const served = { flowId: exact.id, contactId, status: { not: "FAILED" as const }, createdAt: { gt: receivedAt } };
+      if ((await tx.flowRun.count({ where: served })) > 0) return HANDLED;
       const again = await tx.flowRun.findFirst({
         where: {
           flowId: exact.id,
@@ -467,10 +470,12 @@ export async function handleUnheard({
   instagramAccountId,
   contactId,
   inputId,
+  receivedAt,
 }: {
   instagramAccountId: string;
   contactId: string;
   inputId: string;
+  receivedAt: Date;
 }): Promise<boolean> {
   const decision = await decide(instagramAccountId, contactId, async (tx) => {
     const now = new Date();
@@ -481,6 +486,9 @@ export async function handleUnheard({
       where: { instagramAccountId_contactId: { instagramAccountId, contactId } },
     });
     if (contact?.optedOutAt || (contact?.pausedUntil && contact.pausedUntil > now)) return IGNORE;
+    // Listening takes a while: if the conversation has gone on since, nobody waits for this.
+    const later = { gt: receivedAt };
+    if (run.createdAt > receivedAt || (await tx.flowSend.count({ where: { runId: run.id, createdAt: later } })) > 0) return IGNORE;
     const reason: FlowAnswer = {
       stepId: run.stepId ?? "",
       saveAs: "Motivo",

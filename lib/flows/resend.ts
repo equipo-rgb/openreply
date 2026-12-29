@@ -340,9 +340,9 @@ async function leaveToPerson(row: Resend, account: Account, reason: string) {
 }
 
 /** We asked which one it was, and the answer is an audio nobody can make out. */
-export async function unheardResend(instagramAccountId: string, contactId: string) {
+export async function unheardResend(instagramAccountId: string, contactId: string, receivedAt: Date) {
   const row = await prisma.resend.findFirst({
-    where: { instagramAccountId, contactId, status: "ASKED", updatedAt: { gt: new Date(Date.now() - WINDOW_MS) } },
+    where: { instagramAccountId, contactId, status: "ASKED", updatedAt: { gt: new Date(Date.now() - WINDOW_MS), lt: receivedAt } },
     orderBy: { createdAt: "desc" },
     include: { instagramAccount: true },
   });

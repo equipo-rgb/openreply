@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { tellApart, type Notes } from "../lib/voice/notes";
 import { parseAudioEvents } from "../lib/meta/webhook";
 import { download, isInstagramMedia, transcribe, understood } from "../lib/voice/whisper";
 
@@ -57,6 +58,8 @@ describe("the transcription service", () => {
     expect(await transcribe(new Blob(), [])).toBeNull();
     vi.stubGlobal("fetch", async () => new Response("{}", { status: 502 }));
     await expect(transcribe(new Blob(), [])).rejects.toThrow("502");
+    vi.stubGlobal("fetch", async () => { throw new DOMException("too long", "TimeoutError"); });
+    expect(await transcribe(new Blob(), [])).toBeNull();
   });
 });
 
@@ -96,5 +99,22 @@ describe("parseAudioEvents", () => {
     expect(parse({ attachments: [{ type: "image", payload: { url: AUDIO } }] })).toEqual([]);
     expect(parse({ attachments: [{ type: "audio", payload: { url: "https://ejemplo.test/a" } }] })).toEqual([]);
     expect(parse({ text: "hola", attachments })).toEqual([]);
+  });
+});
+
+describe("spoken and typed messages kept as one", () => {
+  const note = (heard: string | null) => ({ heard, text: heard ? `🎤 Audio: ${heard}` : "🎤 Audio que no se entiende", at: new Date() });
+  const notes: Notes = new Map([["voz", note("no me llega")], ["mal", note(null)]]);
+
+  it("marks only what was spoken, in either order", () => {
+    expect(tellApart(notes, "voz", "no me llega\nlo de DUO")).toEqual({ marked: "🎤 Audio: no me llega\nlo de DUO", typed: "lo de DUO" });
+    expect(tellApart(notes, "otro", "lo de DUO\nno me llega")).toEqual({ marked: "lo de DUO\n🎤 Audio: no me llega", typed: "lo de DUO" });
+    expect(tellApart(notes, "voz", "no me llega")).toEqual({ marked: "🎤 Audio: no me llega", typed: "" });
+    expect(tellApart(notes, "voz", "no me")).toEqual({ marked: "🎤 Audio: no me", typed: "" });
+  });
+
+  it("leaves alone what someone typed, also when it says the same", () => {
+    expect(tellApart(notes, "otro", "no me llega")).toEqual({ marked: "no me llega", typed: "no me llega" });
+    expect(tellApart(notes, "mal", "Ha mandado un audio que no se entiende")).toEqual({ marked: "🎤 Audio que no se entiende", typed: "" });
   });
 });

@@ -7,7 +7,7 @@ import { readSaid } from "@/lib/flows/ai-queue";
 import { findStep, parseSteps, type FlowTrigger } from "@/lib/flows/definition";
 import { readAnswers } from "@/lib/flows/run";
 import { recipientTokens } from "@/lib/tracking/server";
-import { readNotes } from "@/lib/voice/notes";
+import { readNotes, tellApart } from "@/lib/voice/notes";
 import type { Contact } from "./filter";
 
 const key = (accountId: string, personId: string) => `${accountId}:${personId}`;
@@ -173,7 +173,7 @@ export async function readHistory(accountId: string, personId: string): Promise<
   ];
   for (const run of runs) {
     const steps = parseSteps(run.steps) ?? [];
-    moments.push({ at: run.createdAt.toISOString(), kind: "asked", text: `Empezó la conversación «${run.flow.name}»${HOW[run.flow.trigger](notes.has(run.startedBy) ? null : run.opening)}` });
+    moments.push({ at: run.createdAt.toISOString(), kind: "asked", text: `Empezó la conversación «${run.flow.name}»${HOW[run.flow.trigger](run.opening && (tellApart(notes, run.startedBy, run.opening).typed || null))}` });
     for (const send of run.sends)
       if (send.text)
         moments.push(
@@ -181,11 +181,13 @@ export async function readHistory(accountId: string, personId: string): Promise<
             ? { at: send.createdAt.toISOString(), kind: "failed", text: `No salió: ${send.text}` }
             : { at: send.createdAt.toISOString(), kind: "sent", text: send.text }
         );
+    const said = (at: string, id: string, text: string) => {
+      const { typed } = tellApart(notes, id, text);
+      if (typed) moments.push({ at, kind: "said", text: typed });
+    };
     for (const answer of readAnswers(run.answers))
-      if (findStep(steps, answer.stepId)?.type === "question" && !notes.has(answer.inputId))
-        moments.push({ at: answer.at, kind: "said", text: answer.value });
-    for (const turn of run.aiTurns)
-      for (const said of readSaid(turn.said).filter((line) => !notes.has(line.id))) moments.push({ at: said.at, kind: "said", text: said.text });
+      if (findStep(steps, answer.stepId)?.type === "question") said(answer.at, answer.inputId, answer.value);
+    for (const turn of run.aiTurns) for (const line of readSaid(turn.said)) said(line.at, line.id, line.text);
   }
   return moments.sort((a, b) => b.at.localeCompare(a.at));
 }

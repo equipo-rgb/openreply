@@ -10,6 +10,7 @@ const address = () => process.env.VOICE_URL || "http://openreply_voz:8080";
 
 /** Longer than this is for a person to listen to. */
 export const LONGEST_SECONDS = 120;
+const LONGEST_WAIT_MS = 180_000;
 const LARGEST_BYTES = 10_000_000;
 const MAX_HINTS = 40;
 /** How sure it has to be that it is Spanish: noise and silence stay near 0. */
@@ -84,7 +85,14 @@ export async function transcribe(audio: Blob, words: string[]): Promise<string |
   // The words of the campaigns, so that it writes DUO and not «duro».
   const hints = [...new Set(["Claude", "ChatGPT", "Instagram", "reel", ...words])].slice(0, MAX_HINTS);
   form.set("prompt", `${hints.join(", ")}.`);
-  const response = await fetch(`${address()}/inference`, { method: "POST", body: form, signal: AbortSignal.timeout(240_000) });
+  let response: Response;
+  try {
+    response = await fetch(`${address()}/inference`, { method: "POST", body: form, signal: AbortSignal.timeout(LONGEST_WAIT_MS) });
+  } catch (error) {
+    // Again would take as long, with everyone else waiting behind.
+    if (error instanceof Error && error.name === "TimeoutError") return null;
+    throw error;
+  }
   // It cannot read the file, and it will not be able to next time either.
   if (response.status === 400) return null;
   if (!response.ok) throw new Error(`The transcription service answered ${response.status}`);

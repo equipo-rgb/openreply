@@ -553,12 +553,12 @@ describe.skipIf(!DATABASE_URL)("the AI in a conversation, on a real Postgres", (
   });
 
   describe("someone sends an audio", () => {
-    const say = async (text: string | null | Error, { messageId = `voz_${++count}`, lastAttempt = false } = {}) => {
+    const say = async (text: string | null | Error, { messageId = `voz_${++count}`, lastAttempt = false, receivedAt = Date.now() } = {}) => {
       voice.download.mockResolvedValue(new Blob());
       if (text instanceof Error) voice.transcribe.mockRejectedValueOnce(text);
       else voice.transcribe.mockResolvedValueOnce(text);
       await listen(
-        { accountConnectionId: "a1", instagramAccountId: "ig", senderId: person, messageId, audioUrl: "https://lookaside.fbsbx.com/a", receivedAt: Date.now() },
+        { accountConnectionId: "a1", instagramAccountId: "ig", senderId: person, messageId, audioUrl: "https://lookaside.fbsbx.com/a", receivedAt },
         lastAttempt
       );
       return messageId;
@@ -616,6 +616,30 @@ describe.skipIf(!DATABASE_URL)("the AI in a conversation, on a real Postgres", (
       expect(await notes()).toMatchObject([{ text: null }]);
     });
 
+    it("does not disturb a conversation that went on while it was being listened to", async () => {
+      const receivedAt = Date.now() - 30_000;
+      await write("empezar");
+      await due();
+      await say(null, { receivedAt });
+      expect((await run()).status).toBe("WAITING");
+      // The word in that same audio has been answered already.
+      expect(
+        await handleFlowMessage({ instagramAccountId: "ig", accountConnectionId: "a1", contactId: person, inputId: "voz_tarde", lastAttempt: false, text: "empezar", receivedAt: new Date(receivedAt) })
+      ).toBe(true);
+      expect(await state.db.flowRun.count({ where: { contactId: person } })).toBe(1);
+    });
+
+    it("leaves to a person whoever sends too many in a conversation", async () => {
+      await write("empezar");
+      await due();
+      await state.db.voiceNote.createMany({
+        data: Array.from({ length: 10 }, (_, index) => ({ id: `${person}_${index}`, instagramAccountId: "a1", contactId: person, text: "bla" })),
+      });
+      await say("una más", { receivedAt: Date.now() + 1000 });
+      expect(voice.download).not.toHaveBeenCalled();
+      expect((await run()).status).toBe("HUMAN");
+    });
+
     it("tries again when the service is down, and gives up at the end", async () => {
       await write("empezar");
       await due();
@@ -629,10 +653,12 @@ describe.skipIf(!DATABASE_URL)("the AI in a conversation, on a real Postgres", (
     });
 
     it("does not listen when nothing would answer, nor to someone who never stops", async () => {
+      // Sent together three hours ago, and only now is their turn.
+      const receivedAt = Date.now() - 3 * 60 * 60_000;
       await state.db.voiceNote.createMany({
-        data: Array.from({ length: 10 }, (_, index) => ({ id: `${person}_${index}`, instagramAccountId: "a1", contactId: person, text: "bla" })),
+        data: Array.from({ length: 10 }, (_, index) => ({ id: `${person}_${index}`, instagramAccountId: "a1", contactId: person, text: "bla", createdAt: new Date(receivedAt) })),
       });
-      await say("una más");
+      await say("una más", { receivedAt });
       person = `persona_${++count}`;
       await state.db.flow.update({ where: { id: "f1" }, data: { isActive: false } });
       await state.db.automation.deleteMany({});
@@ -643,7 +669,9 @@ describe.skipIf(!DATABASE_URL)("the AI in a conversation, on a real Postgres", (
     it("tells someone when the answer to «which one was it» cannot be understood", async () => {
       await tune({ resend: true });
       await state.db.resend.create({ data: { instagramAccountId: "a1", contactId: person, status: "ASKED", asked: true, dueAt: new Date() } });
-      await say(null);
+      await say(null, { receivedAt: Date.now() - 60_000 });
+      expect(await state.db.resend.findFirst({ where: { contactId: person } })).toMatchObject({ status: "ASKED" });
+      await say(null, { receivedAt: Date.now() + 1000 });
       expect(await state.db.resend.findFirst({ where: { contactId: person } })).toMatchObject({ status: "PERSON", reason: expect.stringContaining("audio que no se entiende") });
       expect(send.slack).toHaveBeenCalledOnce();
     });
