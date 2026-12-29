@@ -183,6 +183,7 @@ forma está en `lib/setup/plan.ts`.
 npx tsx scripts/setter.ts montar < plan.json             # dice qué cambiaría, sin tocar nada
 npx tsx scripts/setter.ts montar --guardar < plan.json   # lo guarda, todo o nada
 npx tsx scripts/setter.ts examen < plan.json             # conversaciones de prueba con la IA de verdad
+npx tsx scripts/setter.ts planes < plan.json             # escribe el plan de cada persona inventada de `examples`
 ```
 
 No enciende nada: eso se hace siempre en pantalla. Se niega a tocar una conversación

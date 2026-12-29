@@ -62,6 +62,8 @@ export const planSchema = z.strictObject({
         model: z.enum(["claude-haiku-5-5", "claude-sonnet-5-6", "claude-opus-5-6"]).default("claude-sonnet-5-6"),
         effort: z.enum(["low", "medium", "high"]).default("high"),
         plansPerDay: z.number().int().min(1).max(500).default(25),
+        /** Made-up people to try the plans with. They are never saved. */
+        examples: z.array(z.strictObject({ name: z.string().min(1), answers: z.record(z.string(), z.union([z.string(), z.array(z.string())])) })).default([]),
       })
     )
     .default([]),
@@ -163,14 +165,13 @@ export async function mount(plan: Plan, { write, live }: MountOptions): Promise<
   const forms = await prisma.leadForm.findMany({ where: { instagramAccountId: account.id } });
   const ids = new Map(forms.map((form) => [form.name, form.id]));
   if (new Set(plan.forms.map(({ name }) => name)).size !== plan.forms.length) throw new PlanProblem("Hay dos formularios con el mismo nombre en el plan");
-  for (const { name, ...form } of plan.forms) {
+  for (const { name, content, playbook, model, effort, plansPerDay } of plan.forms) {
     const current = forms.find((one) => one.name === name);
     // The calendar is connected on the screens: a plan without one leaves it as it is.
     const saved = contentSchema.safeParse(current?.content).data;
-    if (form.content.calendar && !form.content.calendar.url && saved?.calendar) form.content.calendar.url = saved.calendar.url;
-    const { content, ...rest } = form;
-    const same = current && JSON.stringify([saved, current.playbook, current.model, current.effort, current.plansPerDay]) === JSON.stringify([content, rest.playbook, rest.model, rest.effort, rest.plansPerDay]);
-    const data = { ...rest, content: content as unknown as Prisma.InputJsonValue };
+    if (content.calendar && !content.calendar.url && saved?.calendar) content.calendar.url = saved.calendar.url;
+    const same = current && JSON.stringify([saved, current.playbook, current.model, current.effort, current.plansPerDay]) === JSON.stringify([content, playbook, model, effort, plansPerDay]);
+    const data = { playbook, model, effort, plansPerDay, content: content as unknown as Prisma.InputJsonValue };
     const size = `${content.questions.length} preguntas`;
     if (!current) {
       const id = randomBytes(12).toString("hex");

@@ -40,7 +40,8 @@ export interface FormCard {
   lines: FormLine[];
 }
 
-export async function listForms(workspaceId: string): Promise<FormCard[]> {
+/** Where the data goes, only to whoever can change it. */
+export async function listForms(workspaceId: string, canManage: boolean): Promise<FormCard[]> {
   const forms = await prisma.leadForm.findMany({
     where: { instagramAccount: { workspaceId } },
     include: { instagramAccount: { select: { username: true } } },
@@ -69,7 +70,7 @@ export async function listForms(workspaceId: string): Promise<FormCard[]> {
         calendarUrl: content?.calendar?.url ?? "",
         calendarConnected: form.calendarSecret !== null,
         noticesTo: `${getBaseUrl().replace(/\/+$/, "")}/api/forms/${form.id}/calendar`,
-        webhookUrl: form.webhookUrl ?? "",
+        webhookUrl: canManage ? (form.webhookUrl ?? "") : "",
         counts: { opened, finished: done, fit, booked },
         lines: recent.map((one) => {
           const asked = parseContent(one.content);
@@ -84,7 +85,8 @@ export async function listForms(workspaceId: string): Promise<FormCard[]> {
             problem: one.problem,
             bookedFor: one.bookedFor?.toISOString() ?? null,
             at: (one.sentAt ?? one.updatedAt).toISOString(),
-            plan: planAddress(one.token),
+            // An unfinished one could be filled in by whoever has its address.
+            plan: one.status === "READY" ? planAddress(one.token) : "",
           };
         }),
       };

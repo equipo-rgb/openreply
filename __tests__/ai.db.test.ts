@@ -19,6 +19,8 @@ const schema = `ai_${randomBytes(4).toString("hex")}`;
 
 const state = vi.hoisted(() => {
   process.env.ENCRYPTION_KEY ??= "0123456789abcdef".repeat(4);
+  // Buttons only lead to https addresses, ours included.
+  process.env.NEXTAUTH_URL = "https://openreply.test";
   return {
     db: undefined as unknown as import("../app/generated/prisma/client").PrismaClient,
     jobs: [] as Array<{ turnId: string; delay: number; resendId?: string }>,
@@ -31,6 +33,10 @@ const send = vi.hoisted(() => ({ text: vi.fn(), links: vi.fn(), slack: vi.fn() }
 
 vi.mock("@/lib/db/client", () => ({ get prisma() { return state.db; } }));
 vi.mock("@/lib/voice/whisper", () => ({ download: voice.download, transcribe: voice.transcribe }));
+// The CRM of these tests lives in this machine, where the real one never goes.
+vi.mock("@/lib/utils/post-out", () => ({
+  postOut: async (url: string, body: string, headers: Record<string, string>) => (await fetch(url, { method: "POST", body, headers })).status,
+}));
 vi.mock("@/lib/ops/slack", () => ({ avisarASlack: send.slack }));
 vi.mock("@/lib/queue/client", () => ({
   AI_TURN_JOB_NAME: "ai-turn",
@@ -786,11 +792,13 @@ describe.skipIf(!DATABASE_URL)("the AI in a conversation, on a real Postgres", (
       const page = (await readLead(token))!;
       expect(page).toMatchObject({ status: "READY", name: "Laura", hours: [20, 40], plan: { title: PLAN.title }, next: { kind: "calendar", bookedFor: null } });
       expect(new URL((page.next as { url: string }).url).searchParams.get("metadata[ref]")).toBe(id);
+      expect(JSON.stringify(page)).not.toMatch(/Gil|ejemplo\.test\"/i);
+      expect(page.answers).toEqual({});
       const contact = await state.db.flowContact.findFirstOrThrow({ where: { contactId: person } });
       expect(contact).toMatchObject({ tags: ["Tiene su plan"], aiInterest: "HIGH" });
       expect((await formsOf("a1", person))[0]).toMatchObject({ name: "Tu plan", fits: true, title: PLAN.title });
       expect((await readHistory("a1", person)).map(({ text }) => text)).toContain("Terminó «Tu plan»");
-      expect((await listForms("w1"))[0]).toMatchObject({ counts: { opened: 1, finished: 1, fit: 1, booked: 0 }, lines: [{ name: "Laura Gil" }] });
+      expect((await listForms("w1", true))[0]).toMatchObject({ counts: { opened: 1, finished: 1, fit: 1, booked: 0 }, lines: [{ name: "Laura Gil" }] });
     });
 
     it("brings what they told in the conversation, and starts from today's form", async () => {
@@ -817,7 +825,7 @@ describe.skipIf(!DATABASE_URL)("the AI in a conversation, on a real Postgres", (
       answers = [PLAN as Answer];
       await handleLeadPlan({ responseId: state.plans.at(-1)!, lastAttempt: false });
       expect((await readLead(trial))!).toMatchObject({ status: "READY", trial: true });
-      expect((await listForms("w1"))[0].counts).toMatchObject({ opened: 2, finished: 1 });
+      expect((await listForms("w1", true))[0].counts).toMatchObject({ opened: 2, finished: 1 });
       expect(await readLead("x".repeat(32))).toBeNull();
     });
 
@@ -902,6 +910,8 @@ describe.skipIf(!DATABASE_URL)("the AI in a conversation, on a real Postgres", (
       // Without any reference, by the email they gave.
       await notice("BOOKING_CREATED", { uid: "u3", startTime: "2030-01-10T10:00:00Z", attendees: [{ email: "LAURA@ejemplo.test" }] });
       expect((await mine()).bookingId).toBe("u3");
+      await notice("BOOKING_CREATED", { uid: "u4", startTime: "2030-01-11T10:00:00Z", attendees: [{ email: "laura@ejemplo.test" }] });
+      expect((await mine()).bookingId).toBe("u3");
     });
 
     it("reminds of the form until it is finished, and of the call only to those who fit and read it", async () => {
@@ -944,7 +954,7 @@ describe.skipIf(!DATABASE_URL)("the AI in a conversation, on a real Postgres", (
       expect(JSON.stringify((await state.db.flow.findFirstOrThrow({ where: { name: "Con plan" } })).steps)).toContain(formAddress(form.id));
       expect(await changeForm(form, { calendarUrl: "https://cal.com/otra/llamada", isActive: true })).toEqual({ secret: null });
       expect((await mount(file(), save)).join("\n")).toContain("«Mi plan»: sin cambios");
-      expect((await listForms("w1"))[0]).toMatchObject({ calendarUrl: "https://cal.com/otra/llamada", isActive: true });
+      expect((await listForms("w1", true))[0]).toMatchObject({ calendarUrl: "https://cal.com/otra/llamada", isActive: true });
       await expect(mount(file({ playbook: "Otro" }), save)).rejects.toThrow(/está encendido/);
       await state.db.aiSettings.deleteMany({});
       expect(await changeForm(form, { isActive: true })).toMatchObject({ error: expect.stringContaining("conectar la IA") });

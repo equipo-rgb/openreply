@@ -157,6 +157,11 @@ export function told({ questions }: Pick<FormContent, "questions">, answers: Ans
   });
 }
 
+/** The same, without what tells who they are. */
+export function anonymous({ questions }: Pick<FormContent, "questions">, answers: Answers): Known[] {
+  return told({ questions: questions.filter(({ type }) => type !== "name" && type !== "email" && type !== "phone") }, answers);
+}
+
 export const answerTo = ({ questions }: Pick<FormContent, "questions">, answers: Answers, type: Question["type"]) => {
   const question = questions.find((one) => one.type === type);
   return question ? String(answers[question.id] ?? "") : "";

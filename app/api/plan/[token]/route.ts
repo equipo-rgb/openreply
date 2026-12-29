@@ -1,6 +1,7 @@
 /** Someone's own form. Knowing the token is what gives access to it, and only to it. */
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { readJson } from "@/lib/integrations/http";
 import { noteRead, readLead, saveLead, sendLead, type Outcome } from "@/lib/forms/store";
 
 export const dynamic = "force-dynamic";
@@ -10,15 +11,7 @@ const LONGEST_BODY = 100_000;
 const answer = (body: object, status = 200) => NextResponse.json(body, { status, headers: { "Cache-Control": "no-store", "X-Robots-Tag": "noindex" } });
 const tell = (outcome: Outcome) => (outcome.ok ? answer({ success: true }) : answer({ success: false, ...outcome }, outcome.gone ? 410 : 400));
 
-async function read(request: NextRequest): Promise<unknown> {
-  const text = await request.text();
-  if (text.length > LONGEST_BODY) return null;
-  try {
-    return JSON.parse(text);
-  } catch {
-    return null;
-  }
-}
+const read = (request: NextRequest) => readJson(request, LONGEST_BODY).catch(() => null);
 
 export async function GET(_request: NextRequest, { params }: Params) {
   const lead = await readLead((await params).token);

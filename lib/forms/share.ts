@@ -6,6 +6,7 @@ import { createHmac } from "node:crypto";
 import { prisma } from "@/lib/db/client";
 import { getBaseUrl } from "@/lib/env";
 import { decryptToken } from "@/lib/meta/oauth";
+import { postOut } from "@/lib/utils/post-out";
 import { answerTo, parseContent, readAnswers, told } from "./definition";
 import { parsePlan } from "./plan";
 
@@ -46,14 +47,11 @@ export async function shareResponse(id: string): Promise<boolean> {
     enviado: response.sentAt?.toISOString() ?? null,
   });
   try {
-    const answer = await fetch(form.webhookUrl!, {
-      method: "POST",
-      redirect: "error",
-      headers: { "Content-Type": "application/json", ...(form.webhookSecret && { "X-OpenReply-Signature": sign(body, decryptToken(form.webhookSecret)) }) },
-      body,
-      signal: AbortSignal.timeout(15_000),
+    const status = await postOut(form.webhookUrl!, body, {
+      "Content-Type": "application/json",
+      ...(form.webhookSecret && { "X-OpenReply-Signature": sign(body, decryptToken(form.webhookSecret)) }),
     });
-    if (!answer.ok) throw new Error(`HTTP ${answer.status}`);
+    if (status < 200 || status > 299) throw new Error(`HTTP ${status}`);
   } catch (error) {
     // Said without the answers: this ends up in the logs.
     console.warn(`[Forms] The CRM did not take ${id}:`, error instanceof Error ? error.message : "error");

@@ -71,7 +71,7 @@ function Writing() {
     const timer = window.setInterval(() => setSeconds((now) => now + 1), 1000);
     return () => window.clearInterval(timer);
   }, []);
-  const stage = Math.min(STAGES.length - 1, Math.floor(seconds / 15));
+  const stage = Math.min(STAGES.length - 1, Math.floor(seconds / 8));
   return (
     <main className={styles.column}>
       <h1>Estoy escribiendo tu plan</h1>
@@ -79,8 +79,8 @@ function Writing() {
         {STAGES.slice(0, stage + 1).map((text, index) => <li key={text} data-now={index === stage}>{text}</li>)}
       </ol>
       <p className={styles.soft}>
-        {seconds < 150
-          ? "Tarda un minuto, a veces dos. Si tienes que irte, cierra tranquilamente: lo encontrarás en el mismo botón de Instagram."
+        {seconds < 90
+          ? "Suele tardar medio minuto. Si tienes que irte, cierra tranquilamente: lo encontrarás en el mismo botón de Instagram."
           : "Está tardando más de lo normal. Puedes cerrar la página: lo tendrás en el mismo botón de Instagram en cuanto esté."}
       </p>
     </main>

@@ -29,7 +29,7 @@ export async function formsOf(instagramAccountId: string, contactId: string): Pr
       name: response.form.name,
       fits: response.fits,
       title: parsePlan(response.plan)?.title ?? "",
-      plan: planAddress(response.token),
+      plan: response.status === "READY" ? planAddress(response.token) : "",
       sentAt: response.sentAt?.toISOString() ?? null,
       bookedFor: response.bookedFor?.toISOString() ?? null,
       answers: content ? told(content, readAnswers(content, response.answers)) : [],

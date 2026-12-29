@@ -15,7 +15,7 @@ import { whatTheyTold } from "@/lib/flows/known";
 import { readAnswers as readFlowAnswers, tagContact } from "@/lib/flows/run";
 import { getPlanQueue } from "@/lib/queue/client";
 import { avisarFormularios } from "@/lib/vigilancia/formularios";
-import { answerTo, firstMissing, fits, monthlyHours, parseContent, prefill, readAnswers, told, type Answers, type FormContent } from "./definition";
+import { anonymous, answerTo, firstMissing, fits, monthlyHours, parseContent, prefill, readAnswers, type Answers, type FormContent } from "./definition";
 import { parsePlan, writePlan, type Plan } from "./plan";
 import { shareResponse } from "./share";
 
@@ -117,8 +117,9 @@ export async function readLead(token: string): Promise<LeadPage | null> {
       marketing: content.marketing,
       questions: content.questions.map(({ id, type, title, help, name, placeholder, options, other, required }) => ({ id, type, title, help, name, placeholder, options, other, required })),
     },
-    answers,
-    brought: response.startedAt ? [] : Object.keys(answers),
+    // Once sent, their details are not told again: a plan gets passed around.
+    answers: response.status === "OPEN" ? answers : {},
+    brought: response.status !== "OPEN" || response.startedAt ? [] : Object.keys(answers),
     begun: response.startedAt !== null,
     name: answerTo(content, answers, "name").split(/\s+/)[0],
     plan,
@@ -204,14 +205,13 @@ async function write(response: LeadResponse & { form: LeadForm & { instagramAcco
   if (today >= form.plansPerDay) throw new NotNow("Se ha llegado al máximo de planes de hoy");
   // Counted before asking: if the worker dies halfway it does not go on forever.
   await prisma.leadResponse.update({ where: { id: response.id }, data: { tries: { increment: 1 } } });
-  // Who they are is not needed to write it, so it does not travel.
-  const personal = new Set(content.questions.filter(({ type }) => type === "name" || type === "email" || type === "phone").map(({ name }) => name));
   return writePlan({
     connection,
     model: form.model,
     effort: form.effort,
     writer: { username: form.instagramAccount.username, about: settings.about, voice: settings.voice, playbook: form.playbook },
-    answers: told(content, readAnswers(content, response.answers)).filter(({ name }) => !personal.has(name)),
+    // Who they are is not needed to write it, so it does not travel.
+    answers: anonymous(content, readAnswers(content, response.answers)),
     onCost: (cost) => recordSpend(instagramAccountId, cost),
   });
 }

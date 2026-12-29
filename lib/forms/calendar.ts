@@ -60,7 +60,8 @@ async function findOwner(formId: string, { payload }: Notice) {
   if (byBooking) return byBooking;
   const emails = (payload.attendees ?? []).map(({ email }) => email?.toLowerCase()).filter(Boolean);
   if (emails.length === 0) return null;
-  const recent = await prisma.leadResponse.findMany({ where: { ...mine, fits: true }, orderBy: { readyAt: "desc" }, take: 300 });
+  // Anyone can type any email when booking: it never moves a call that is already there.
+  const recent = await prisma.leadResponse.findMany({ where: { ...mine, fits: true, bookedFor: null }, orderBy: { readyAt: "desc" }, take: 300 });
   return recent.find((response) => emails.includes(emailOf(response))) ?? null;
 }
 
@@ -80,8 +81,8 @@ export async function takeNotice(formId: string, body: string, signature: string
   }
   const bookedFor = new Date(startTime);
   const booked = await prisma.leadResponse.updateMany({
-    // Told twice about the same call: nothing new.
-    where: { id: response.id, NOT: { bookingId: uid, bookedFor } },
+    // Told twice about the same call: nothing new. An empty one never counts as different by itself.
+    where: { id: response.id, OR: [{ bookingId: null }, { bookingId: { not: uid } }, { bookedFor: null }, { bookedFor: { not: bookedFor } }] },
     data: { bookingId: uid, bookedFor, cancelledAt: null },
   });
   if (booked.count === 0) return true;
