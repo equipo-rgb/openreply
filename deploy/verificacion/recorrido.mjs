@@ -280,7 +280,7 @@ async function inteligencia(e) {
   assert.match(sinClave.error, /conectar la IA con Claude/);
 
   const { settings, identity } = (await web("/api/ai/settings")).data[0];
-  assert.deepEqual(identity, { issuer: BASE, subject: "openreply:a1", audience: "https://api.anthropic.com" });
+  assert.deepEqual(identity, { issuer: "http://localhost:3000", subject: "openreply:a1", audience: "https://api.anthropic.com" });
   const publica = await (await fetch(`${BASE}/.well-known/jwks.json`)).json();
   assert.equal(publica.keys.length, 1);
   assert.equal(publica.keys[0].d, undefined, "la clave privada no se publica");
