@@ -12,8 +12,8 @@ export interface Reader {
 }
 
 const RETURNED: Record<string, { ok: boolean; text: string }> = {
-  ok: { ok: true, text: "Conectado. Desde ahora Jev lee primero cada mensaje." },
-  no: { ok: false, text: "No se ha conectado. Puede que lo cancelaras o que hayan pasado más de 10 minutos. Vuelve a pulsar el botón." },
+  ok: { ok: true, text: "Jev está conectado. Desde ahora lee primero cada mensaje." },
+  no: { ok: false, text: "Jev no se ha conectado. Puede que lo cancelaras o que hayan pasado más de 10 minutos. Claude sigue contestando como siempre. Para repetirlo: Configurar, punto 5, «Conectar con OpenRouter»." },
   forbidden: { ok: false, text: "Tu usuario no puede cambiar la IA de esta cuenta." },
 };
 
@@ -22,6 +22,20 @@ export function ReaderNotice() {
   return notice ? (
     <p role={notice.ok ? "status" : "alert"} className={`rounded-xl border p-4 text-sm ${notice.ok ? "border-success/30 bg-success/10" : "border-warning/30 bg-warning/10"}`}>{notice.text}</p>
   ) : null;
+}
+
+function How() {
+  return (
+    <div className="space-y-3 text-sm text-muted">
+      <p>Jev es otra IA, muy barata, que no escribe: lee cada mensaje y elige qué toca. Claude entra solo cuando hay que contestar con palabras.</p>
+      <ul className="list-disc space-y-1 pl-5">
+        <li>Si alguien ya ha dicho lo que busca, pide una persona o insulta, lo resuelve Jev.</li>
+        <li>Si duda o falla, contesta Claude como siempre.</li>
+        <li>Si un día se llega al gasto máximo, Claude para y Jev sigue con los casos claros. El resto te llega a ti.</li>
+        <li>Antes de mandarle un mensaje se quitan los correos, los teléfonos y los nombres de usuario.</li>
+      </ul>
+    </div>
+  );
 }
 
 export default function AiReader({ account, reader, onChange }: { account: string; reader: Reader; onChange: () => void }) {
@@ -50,28 +64,26 @@ export default function AiReader({ account, reader, onChange }: { account: strin
   return (
     <section className="panel space-y-4 rounded-xl p-5">
       <h2 className="text-base font-medium">5. Gastar menos con Jev (opcional)</h2>
-      <p className="text-sm text-muted">Jev es otra IA, muy barata, que no escribe: solo lee y elige. Lee primero cada mensaje y Claude entra únicamente cuando hay que contestar con palabras.</p>
-      <ul className="list-disc space-y-1 pl-5 text-sm text-muted">
-        <li>Lo que se ve claro lo resuelve solo: elegir un camino, una despedida, publicidad o alguien que pide hablar con una persona.</li>
-        <li>Si duda o falla, contesta Claude como siempre. Nadie se queda sin respuesta por esto.</li>
-        <li>Si un vídeo se hace viral y se acaba el gasto de hoy, sigue llevando a la gente por su camino.</li>
-        <li>Lee los mensajes sin correos, teléfonos ni nombres de usuario, y por una vía que no los guarda.</li>
-      </ul>
       {reader.connected ? (
         <>
-          <p className="text-sm text-success">✓ Conectado con OpenRouter.</p>
+          <p className="text-sm text-success">✓ Conectado. Jev lee primero cada mensaje.</p>
           <p className="ui-tabular text-sm">
             {reader.reads === 0
               ? "Hoy todavía no ha leído ningún mensaje."
-              : `Hoy ha leído ${reader.reads} ${reader.reads === 1 ? "mensaje" : "mensajes"} y ha resuelto ${reader.settled} sin Claude. Ha costado ${reader.spent}.`}
+              : `Hoy ha leído ${reader.reads} ${reader.reads === 1 ? "mensaje" : "mensajes"} y ha resuelto ${reader.settled} sin gastar Claude. Ha costado ${reader.spent}.`}
           </p>
+          <details className="text-sm text-muted">
+            <summary className="cursor-pointer">Cómo funciona</summary>
+            <div className="pt-3"><How /></div>
+          </details>
           <button type="button" className="ui-button" disabled={busy} onClick={() => void call("DELETE")}>Dejar de usarlo</button>
-          <p className="text-xs text-muted">Aquí se olvida el permiso. Para borrarlo del todo, quítalo también en <a className="underline" href="https://openrouter.ai/settings/keys" target="_blank" rel="noreferrer">tu cuenta de OpenRouter</a>.</p>
+          <p className="text-xs text-muted">Al pulsarlo, contesta solo Claude. Para anular del todo el permiso, quítalo también en <a className="underline" href="https://openrouter.ai/settings/keys" target="_blank" rel="noreferrer">tu cuenta de OpenRouter</a>.</p>
         </>
       ) : (
         <>
+          <How />
           <button type="button" className="ui-button ui-button-primary" disabled={busy} aria-busy={busy} onClick={() => void call("POST")}>{busy ? "Abriendo…" : "Conectar con OpenRouter"}</button>
-          <p className="text-xs text-muted">Sin copiar claves: entras en OpenRouter, das permiso y vuelves aquí. Necesitas algo de saldo allí. Lleva puesto un tope de 5 $, que puedes cambiar antes de aceptar.</p>
+          <p className="text-xs text-muted">OpenRouter es la web donde se paga Jev. Entras, das permiso y vuelves aquí, sin copiar claves. Con 5 $ de saldo tienes para mucho tiempo. Viene puesto un máximo de 5 $ en total, que puedes cambiar allí.</p>
         </>
       )}
       {error && <p role="alert" className="text-sm text-error">{error}</p>}

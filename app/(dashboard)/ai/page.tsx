@@ -391,7 +391,7 @@ function AccountForm({
           {number("maxPerPersonDay", "Mensajes a la misma persona al día")}
           {number("dailyBudgetCents", "Gasto máximo al día (dólares)", 100, 0.5)}
         </div>
-        <p className="ui-tabular text-sm text-muted">Hoy lleva gastados {dollars(data.spentCents)}. Si llega al máximo, deja de contestar y te avisa para que contestes tú.</p>
+        <p className="ui-tabular text-sm text-muted">Hoy lleva gastados {dollars(data.spentCents)}. Si llega al máximo, Claude deja de contestar y te avisa para que contestes tú.</p>
         <label className="flex flex-col gap-2">
           <span className="ui-label">Cómo se presenta en su primer mensaje</span>
           <textarea className="ui-field field-sizing-content" rows={2} maxLength={200} value={settings.intro} onChange={(event) => set({ intro: event.target.value.replace(/\n/g, " ") })} />
