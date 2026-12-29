@@ -7,6 +7,14 @@ import {
 } from "@/lib/zernio/client";
 import type { InstagramContext, ZernioContext } from "./context";
 
+// D-IA: runs just before a plain text leaves, so the echo Instagram sends back
+// can be told apart from a message someone typed. Unset outside the worker.
+type PlainTextSendHook = (instagramId: string, text: string) => Promise<void>;
+let beforePlainText: PlainTextSendHook | null = null;
+export function setPlainTextSendHook(hook: PlainTextSendHook | null) {
+  beforePlainText = hook;
+}
+
 type Button =
   | { type: "url"; title: string; url: string }
   | { type: "postback"; title: string; payload: string };
@@ -86,6 +94,7 @@ export async function sendPrivateReply({
   message: string;
   postId?: string;
 }) {
+  await beforePlainText?.(context.instagramId, message);
   if (context.provider === "META")
     return meta.sendPrivateReply(
       context,
@@ -163,6 +172,40 @@ export async function sendDirectMessageWithButton({
   });
 }
 
+/** Up to three buttons the person can tap to answer. */
+export async function sendDirectMessageWithReplyButtons({
+  context,
+  instagramAccountId,
+  userId,
+  text,
+  buttons,
+}: {
+  context: InstagramContext;
+  instagramAccountId: string;
+  userId: string;
+  text: string;
+  buttons: meta.ReplyButton[];
+}) {
+  if (context.provider === "META")
+    return meta.sendDirectMessageWithReplyButtons(
+      context,
+      instagramAccountId,
+      userId,
+      text,
+      buttons
+    );
+  return sendZernioMessage({
+    context,
+    recipientId: userId,
+    text,
+    buttons: buttons.slice(0, 3).map(({ title, payload }) => ({
+      type: "postback",
+      title: title.slice(0, 20),
+      payload,
+    })),
+  });
+}
+
 export async function sendPrivateReplyWithLinkButton({
   context,
   instagramAccountId,
@@ -206,6 +249,7 @@ export async function sendDirectMessage({
   userId: string;
   message: string;
 }) {
+  await beforePlainText?.(context.instagramId, message);
   if (context.provider === "META")
     return meta.sendDirectMessage(
       context,

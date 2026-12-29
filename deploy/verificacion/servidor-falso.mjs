@@ -8,6 +8,7 @@ let salidas = [];
 let reeles = [];
 let comentarios = {};
 let fallar = null; // { codigo, veces }
+let sigue = true;
 let n = 0;
 
 const leer = (req) =>
@@ -35,6 +36,7 @@ createServer(async (req, res) => {
     if (c.reeles) reeles = c.reeles;
     if (c.comentarios) comentarios = c.comentarios;
     if ("fallar" in c) fallar = c.fallar;
+    if ("sigue" in c) sigue = c.sigue;
     return json(200, {});
   }
   if (url.pathname === "/__salida") {
@@ -69,6 +71,6 @@ createServer(async (req, res) => {
     return json(200, { access_token: "token-renovado", token_type: "bearer", expires_in: 5184000 });
   return json(200, {
     id: nodo, user_id: nodo, username: "cuentaprueba", name: "Cuenta de prueba",
-    followers_count: 1234, is_user_follow_business: true,
+    followers_count: 1234, is_user_follow_business: sigue,
   });
 }).listen(4999, "127.0.0.1", () => console.log("[falso] escuchando en 4999"));

@@ -241,6 +241,30 @@ export function parseMessageEvents(
 }
 
 /**
+ * D-IA: messages that left the account, whoever wrote them. Button templates
+ * are dropped: only an app can send one, so they are never a person's reply.
+ */
+export function parseEchoEvents(
+  payload: WebhookPayload
+): Array<{ instagramAccountId: string; contactId: string; text: string }> {
+  if (payload.object !== "instagram") return [];
+  return (payload.entry ?? []).flatMap((entry) =>
+    (entry.messaging ?? []).flatMap(({ message, recipient }) => {
+      if (!message?.is_echo || message.is_deleted) return [];
+      if (message.attachments?.some((item) => item.type === "template")) return [];
+      if (!entry.id || !recipient?.id || recipient.id === entry.id) return [];
+      return [
+        {
+          instagramAccountId: entry.id,
+          contactId: recipient.id,
+          text: message.text ?? "",
+        },
+      ];
+    })
+  );
+}
+
+/**
  * Parse Instagram DM read receipts. When a user reads an opening DM but does
  * not tap its button, the webhook route uses this to schedule the reveal after
  * a short grace period.

@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/db/client';
 import { getDMQueue, MESSAGE_JOB_NAME, POSTBACK_JOB_NAME } from '@/lib/queue/client';
-import { parseCommentEvents, parseMessageEvents, parsePostbackEvents, parseReadEvents } from '@/lib/meta/webhook';
+import { pauseAfterHumanReplies } from '@/lib/flows/human-reply';
+import { parseCommentEvents, parseEchoEvents, parseMessageEvents, parsePostbackEvents, parseReadEvents } from '@/lib/meta/webhook';
 import { Prisma, type InstagramProvider } from '@/app/generated/prisma/client';
 
 const OPENING_DM_READ_FALLBACK_DELAY_MS = 5 * 60 * 1000;
@@ -90,6 +91,13 @@ export async function processInstagramWebhook({ payload: incoming, provider, wor
         }
       );
     }
+
+    // D-IA: before queueing this delivery's inbound messages, so a flow never
+    // answers someone who is already talking to a person.
+    await pauseAfterHumanReplies(
+      parseEchoEvents(payload as Parameters<typeof parseEchoEvents>[0]),
+      accountMap
+    );
 
     // Inbound DMs → keyword-triggered autoreply.
     const messageEvents = parseMessageEvents(

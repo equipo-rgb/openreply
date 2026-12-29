@@ -64,6 +64,7 @@ import { TRACKED_LINK_ORDER } from "@/lib/tracking/link-order";
 import { hashRecipientId } from "@/lib/tracking/server";
 
 import { ZernioApiError } from "@/lib/zernio/client";
+import { handleFlowMessage, handleFlowTap } from "@/lib/flows/run";
 
 const BACKOFF_DELAYS = [5 * 60 * 1000, 15 * 60 * 1000, 45 * 60 * 1000];
 
@@ -298,6 +299,10 @@ async function sendRevealDirectMessage({
   }
 }
 
+
+function isLastAttempt(job: Job<DmQueueJob>) {
+  return job.attemptsMade + 1 >= (job.opts?.attempts ?? 1);
+}
 
 function connectionScope(data: DmQueueJob) {
   return data.accountConnectionId ? { instagramAccountId: data.accountConnectionId } : {};
@@ -1067,6 +1072,20 @@ async function sendFollowRecheckAck({
 async function processPostback(job: Job<ProcessPostbackJob>): Promise<void> {
   const { instagramAccountId, userId, payload, fallback } = job.data;
 
+  // D-IA: only real taps. A delayed fallback or re-check is not the person
+  // doing anything.
+  if (!fallback && !job.data.followRecheck) {
+    const taken = await handleFlowTap({
+      instagramAccountId,
+      accountConnectionId: job.data.accountConnectionId,
+      contactId: userId,
+      inputId: job.data.mid ?? String(job.id),
+      lastAttempt: isLastAttempt(job),
+      payload,
+    });
+    if (taken) return;
+  }
+
   const isFollowCheck = payload.startsWith("followcheck:");
   if (!isFollowCheck && !payload.startsWith("reveal:")) return;
   // The opening DM's button appends ":open" to the payload; the follow
@@ -1457,6 +1476,18 @@ async function processFollowUp(job: Job<ProcessFollowUpJob>): Promise<void> {
  */
 async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
   const { instagramAccountId, messageId, messageText, senderId } = job.data;
+
+  // D-IA: a conversation under way, or its starting word, goes before the
+  // campaigns. Accounts without flows switched on skip this untouched.
+  const taken = await handleFlowMessage({
+    instagramAccountId,
+    accountConnectionId: job.data.accountConnectionId,
+    contactId: senderId,
+    inputId: messageId,
+    lastAttempt: isLastAttempt(job),
+    text: messageText,
+  });
+  if (taken) return;
 
   const automations = await prisma.automation.findMany({
     where: {

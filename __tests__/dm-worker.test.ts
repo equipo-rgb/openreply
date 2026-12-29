@@ -120,6 +120,12 @@ vi.mock("@/lib/billing/usage", () => ({
   releaseWorkspaceDMReservation: mockReleaseWorkspaceDMReservation,
 }));
 
+// Conversation flows have their own suite; here no account has any.
+vi.mock("@/lib/flows/run", () => ({
+  handleFlowMessage: async () => false,
+  handleFlowTap: async () => false,
+}));
+
 vi.mock("@/lib/ops/worker-health", () => ({
   recordWorkerAlert: vi.fn(),
 }));

@@ -150,6 +150,111 @@ async function sano() {
   }, "salud 200 con el worker latiendo", 60_000);
 }
 
+// Conversaciones por pasos: palabra, botones, texto libre, persona al mando y
+// bienvenida a quien empieza a seguir.
+async function conversaciones(e) {
+  const web = (ruta, metodo = "GET", dato) =>
+    fetch(`${BASE}/api/flows${ruta}`, {
+      method: metodo,
+      headers: { cookie: "authjs.session-token=sesion-de-prueba", "content-type": "application/json" },
+      body: dato && JSON.stringify(dato),
+    });
+  const mensajes = async () => (await enviados()).filter((l) => l.borde === "messages").map((l) => l.enviado.message);
+  const plantilla = (m) => m?.attachment?.payload;
+  const eco = (persona, texto) =>
+    webhook({ messaging: [{ sender: { id: IG }, recipient: { id: persona }, message: { mid: `eco_${Math.random()}`, text: texto, is_echo: true } }] });
+
+  assert.equal((await fetch(`${BASE}/api/flows`, { redirect: "manual" })).status, 401);
+  assert.equal((await web("", "POST", { instagramAccountId: "a1", name: "x", trigger: "KEYWORD", keywords: [], wholeWordMatch: true, steps: [] })).status, 400);
+  const creada = await web("", "POST", {
+    instagramAccountId: "a1", name: "Empezar", trigger: "KEYWORD", keywords: ["EMPEZAR", "NOD"], wholeWordMatch: true,
+    steps: [
+      { id: "q", type: "question", text: "¡Buenas, {username}! ¿Qué buscas?", saveAs: "Qué busca", options: [{ title: "Quiero aprender", next: "m" }, { title: "Es para mi empresa", next: "h" }], next: "h" },
+      { id: "m", type: "message", text: "Aquí lo tienes", links: [{ title: "Ver mentorías", url: "https://ejemplo.test/m" }], next: null },
+      { id: "h", type: "handoff", text: "Te leo y te contesto yo" },
+    ],
+  });
+  assert.equal(creada.status, 201);
+  const flujo = await creada.json();
+  assert.equal(flujo.data.isActive, false);
+  assert.equal(flujo.clashes.length, 1, "avisa de que NOD ya lo usa una campaña");
+
+  await falso("/__vaciar");
+  await escribir("persona_f0", "empezar", "f_apagada");
+  await espera(2500);
+  assert.equal((await mensajes()).length, 0);
+  assert.equal((await web(`/${flujo.data.id}`, "PATCH", { isActive: true })).status, 200);
+  ok("una conversación nace apagada y no escribe a nadie; avisa si choca con una campaña");
+
+  await Promise.all(Array.from({ length: 3 }, () => escribir("persona_f1", "¡Empezar!", "f_1")));
+  const pregunta = plantilla(await hasta(async () => (await mensajes())[0], "pregunta de la conversación"));
+  assert.deepEqual(pregunta.buttons.map((b) => [b.type, b.title]), [["postback", "Quiero aprender"], ["postback", "Es para mi empresa"]]);
+  assert.match(pregunta.text, /^¡Buenas, cuentaprueba!/);
+  await espera(1500);
+  assert.equal((await mensajes()).length, 1);
+  await falso("/__vaciar");
+  await Promise.all([pulsar("persona_f1", pregunta.buttons[0].payload, "f_toque"), pulsar("persona_f1", pregunta.buttons[0].payload, "f_toque2")]);
+  const enlace = plantilla(await hasta(async () => (await mensajes())[0], "mensaje con enlace"));
+  assert.deepEqual(enlace.buttons.map((b) => [b.type, b.url]), [["web_url", "https://ejemplo.test/m"]]);
+  await espera(2500);
+  assert.equal((await mensajes()).length, 1);
+  ok("la palabra abre la conversación y el botón la sigue, una sola vez aunque llegue repetido");
+
+  await falso("/__vaciar");
+  await escribir("persona_f2", "empezar", "f_2");
+  await hasta(async () => (await mensajes()).length === 1, "pregunta a la segunda persona");
+  await escribir("persona_f2", "tengo una tienda online", "f_3");
+  const despedida = await hasta(async () => (await mensajes())[1], "paso a persona");
+  assert.equal(despedida.text, "Te leo y te contesto yo");
+  await hasta(async () => (await q(`select status s from "FlowRun" where "contactId"='persona_f2'`))[0]?.s === "HUMAN", "a la espera de una persona");
+  ok("lo que escribe la persona se guarda y pasa a quien contesta a mano");
+
+  await falso("/__vaciar");
+  await escribir("persona_f3", "empezar", "f_4");
+  await hasta(async () => (await mensajes()).length === 1, "pregunta a la tercera persona");
+  // El aviso de un texto que mandó el propio programa no cuenta como persona.
+  await eco("persona_f3", "Te leo y te contesto yo");
+  const pausa = async () => (await q(`select "pausedUntil" p from "FlowContact" where "contactId"='persona_f3'`))[0]?.p;
+  assert.equal(await pausa(), null);
+  await eco("persona_f3", "Hola, soy yo en persona");
+  await hasta(pausa, "pausa al contestar a mano");
+  await escribir("persona_f3", "genial, te cuento", "f_5");
+  await espera(2500);
+  assert.equal((await mensajes()).length, 1);
+  ok("si contesta una persona, la conversación automática se calla");
+
+  // Las campañas por mensaje siguen contestando a su palabra. NOD la usan las
+  // dos: gana la conversación. «08» solo la campaña.
+  await falso("/__vaciar");
+  await escribir("persona_f4", "08", "f_6");
+  const campana = await hasta(async () => (await mensajes())[0], "respuesta de la campaña por mensaje");
+  assert.match(JSON.stringify(campana), /El recurso/);
+  ok("las campañas por mensaje siguen igual");
+
+  await falso("/__config", { sigue: false });
+  const seguir = await (await web("", "POST", { instagramAccountId: "a1", name: "Bienvenida", trigger: "FOLLOW", keywords: [], wholeWordMatch: true, steps: [{ id: "b", type: "message", text: "Gracias por seguirme", links: [], next: null }] })).json();
+  await web(`/${seguir.data.id}`, "PATCH", { isActive: true });
+  await falso("/__vaciar");
+  await escribir("persona_f5", "hola", "f_7");
+  await hasta(async () => (await q(`select "followCheckAt" c from "FlowContact" where "contactId"='persona_f5'`))[0]?.c, "persona en vigilancia");
+  await falso("/__config", { sigue: true });
+  await q(`update "FlowContact" set "followCheckAt"=(now() at time zone 'utc') - interval '1 minute' where "contactId"='persona_f5'`);
+  const hola = await hasta(async () => (await mensajes())[0], "bienvenida al empezar a seguir", 40_000);
+  assert.equal(hola.text, "Gracias por seguirme");
+  await espera(7000);
+  assert.equal((await mensajes()).length, 1);
+  ok("quien ya había escrito y empieza a seguir recibe la bienvenida una sola vez");
+
+  for (const p of ["/flows", "/flows/new", `/flows/${flujo.data.id}`]) {
+    const r = await fetch(`${BASE}${p}`, { headers: { cookie: "authjs.session-token=sesion-de-prueba" }, redirect: "manual" });
+    assert.equal(r.status, 200, p);
+  }
+  const ficha = await (await web(`/${flujo.data.id}`)).json();
+  assert.ok(ficha.data.runs.some((r) => r.answers[0]?.value === "tengo una tienda online"));
+  ok("las pantallas de conversaciones cargan con lo que ha contestado la gente");
+  writeFileSync(ESTADO, JSON.stringify({ ...e, ids: { ...e.ids, conversacion: flujo.data.id } }));
+}
+
 if (fase === "preparar") {
   await q(`insert into "User"(id,email,"updatedAt") values('u1','prueba@ejemplo.test',now())`);
   await q(`insert into "Workspace"(id,name,"ownerId","updatedAt") values('w1','Espacio de prueba','u1',now())`);
@@ -304,6 +409,8 @@ if (fase === "verificar") {
     assert.ok(r.status >= 300 && r.status < 500, `${p} sin sesión: ${r.status}`);
   }
   ok("todas las pantallas cargan en español y las APIs piden sesión");
+
+  await conversaciones(e);
 
   const { salidas } = await falso("/__log");
   console.log("  intentos de salida fuera de Instagram:", JSON.stringify([...new Set(salidas.map((s) => s.host))]));

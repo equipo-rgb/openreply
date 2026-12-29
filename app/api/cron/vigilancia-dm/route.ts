@@ -11,6 +11,7 @@ import {
 } from "@/lib/vigilancia/aviso";
 import { getRedisConnection } from "@/lib/queue/client";
 import { avisarASlack } from "@/lib/ops/slack";
+import { avisarConversacionesPendientes, enviosFallidos } from "@/lib/vigilancia/conversaciones";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -49,11 +50,18 @@ export async function GET(request: NextRequest) {
     take: 100,
   });
 
-  const fallos: FalloDM[] = fallidos.map((f) => ({
-    campana: f.automation.name,
-    cuenta: f.automation.instagramAccount.username,
-    motivo: f.errorMessage ?? "",
-  }));
+  const fallos: FalloDM[] = [
+    ...fallidos.map((f) => ({
+      campana: f.automation.name,
+      cuenta: f.automation.instagramAccount.username,
+      motivo: f.errorMessage ?? "",
+    })),
+    ...(await enviosFallidos(desde)),
+  ];
+
+  // Quien ha pedido hablar con una persona va en su propio mensaje: no es un
+  // fallo, y no puede quedarse callado porque ya hubiera otro aviso igual.
+  await avisarConversacionesPendientes();
 
   const haceMinutos = (minutos: number) => new Date(Date.now() - minutos * 60 * 1000);
   const parados = await prisma.dmLog.findMany({

@@ -2,8 +2,11 @@ import { createDMWorker } from "@/lib/queue/dm-worker";
 import { recordWorkerHeartbeat } from "@/lib/ops/worker-health";
 import { reconcileComments } from "@/lib/polling/comment-reconciler";
 import { attachPendingNextReels } from "@/lib/automation/attach-next-reel";
+import { noteAutomaticTexts } from "@/lib/flows/human-reply";
+import { sweepFlows } from "@/lib/flows/run";
 import os from "node:os";
 
+noteAutomaticTexts();
 const worker = createDMWorker();
 const startedAt = new Date().toISOString();
 const HEARTBEAT_INTERVAL_MS = 30_000;
@@ -41,6 +44,13 @@ async function poll() {
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown error";
     console.error("[DM Worker] Comment reconciliation failed:", message);
+  }
+  try {
+    const welcomed = await sweepFlows();
+    if (welcomed > 0) console.log(`[DM Worker] New followers welcomed: ${welcomed}`);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Unknown error";
+    console.error("[DM Worker] Flow sweep failed:", message);
   }
 }
 

@@ -1,0 +1,184 @@
+/**
+ * What a conversation flow is made of, and the rules for walking it.
+ *
+ * Pure on purpose: the worker, the API and the preview in the editor all use
+ * this file, so what the preview shows is what people receive.
+ */
+import { z } from "zod";
+import { foldDiacritics } from "@/lib/utils/keyword-matcher";
+
+export const MAX_STEPS = 20;
+export const MAX_OPTIONS = 3;
+/** Instagram cuts a message with buttons at 640 characters. */
+export const MAX_TEXT_WITH_BUTTONS = 640;
+export const MAX_TEXT = 1000;
+export const MAX_BUTTON_TITLE = 20;
+
+const next = z.string().min(1).nullable();
+const title = z.string().trim().min(1, "Falta el texto de un botón").max(MAX_BUTTON_TITLE);
+
+const messageStep = z.object({
+  id: z.string().regex(/^[A-Za-z0-9_-]{1,40}$/),
+  type: z.literal("message"),
+  text: z.string().trim().min(1, "Hay un mensaje vacío").max(MAX_TEXT),
+  links: z
+    .array(
+      z.object({
+        title,
+        url: z
+          .url("Hay un enlace que no es una dirección válida")
+          .max(2000)
+          .refine((url) => url.startsWith("https://"), "Los enlaces tienen que empezar por https://"),
+      })
+    )
+    .max(MAX_OPTIONS)
+    .default([]),
+  next,
+});
+
+const questionStep = z.object({
+  id: messageStep.shape.id,
+  type: z.literal("question"),
+  text: z.string().trim().min(1, "Hay una pregunta vacía").max(MAX_TEXT),
+  /** Name the answer is stored under, for the people list. */
+  saveAs: z.string().trim().max(40).default(""),
+  options: z.array(z.object({ title, next })).max(MAX_OPTIONS).default([]),
+  /** Where a written answer goes. */
+  next,
+});
+
+const handoffStep = z.object({
+  id: messageStep.shape.id,
+  type: z.literal("handoff"),
+  /** Optional goodbye before a person takes over. */
+  text: z.string().trim().max(MAX_TEXT).default(""),
+});
+
+export const flowStepSchema = z.discriminatedUnion("type", [
+  messageStep,
+  questionStep,
+  handoffStep,
+]);
+
+export type FlowStep = z.infer<typeof flowStepSchema>;
+export type QuestionStep = Extract<FlowStep, { type: "question" }>;
+
+/** Steps that follow without waiting for the person. */
+function automaticNext(step: FlowStep) {
+  return step.type === "message" ? step.next : null;
+}
+
+export function nextIds(step: FlowStep): string[] {
+  const all =
+    step.type === "message"
+      ? [step.next]
+      : step.type === "question"
+        ? [...step.options.map((option) => option.next), step.next]
+        : [];
+  return all.filter((id): id is string => id !== null);
+}
+
+export const flowStepsSchema = z
+  .array(flowStepSchema)
+  .min(1, "Añade al menos un paso")
+  .max(MAX_STEPS, `Como mucho ${MAX_STEPS} pasos`)
+  .superRefine((steps, ctx) => {
+    const problem = (index: number, message: string) =>
+      ctx.addIssue({ code: "custom", path: [index], message });
+    const byId = new Map(steps.map((step) => [step.id, step]));
+    if (byId.size !== steps.length) {
+      ctx.addIssue({ code: "custom", message: "Hay dos pasos con el mismo identificador" });
+      return;
+    }
+    steps.forEach((step, index) => {
+      const n = index + 1;
+      if (nextIds(step).some((id) => !byId.has(id)))
+        problem(index, `El paso ${n} lleva a un paso que ya no existe`);
+      const buttons =
+        step.type === "message" ? step.links.length : step.type === "question" ? step.options.length : 0;
+      if (buttons > 0 && step.text.length > MAX_TEXT_WITH_BUTTONS)
+        problem(index, `El paso ${n} tiene botones: su texto no puede pasar de ${MAX_TEXT_WITH_BUTTONS} caracteres`);
+      if (step.type === "question") {
+        const titles = step.options.map((option) => normalize(option.title));
+        if (new Set(titles).size !== titles.length)
+          problem(index, `El paso ${n} tiene dos botones iguales`);
+      }
+      // A ring of messages would write to the person without ever stopping.
+      const seen = new Set<string>();
+      let current: FlowStep | undefined = step;
+      while (current) {
+        if (seen.has(current.id)) {
+          problem(index, `El paso ${n} da vueltas sin esperar respuesta`);
+          break;
+        }
+        seen.add(current.id);
+        const id: string | null = automaticNext(current);
+        current = id ? byId.get(id) : undefined;
+      }
+    });
+  });
+
+export function parseSteps(value: unknown): FlowStep[] | null {
+  const parsed = flowStepsSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
+}
+
+export function findStep(steps: FlowStep[], id: string | null | undefined) {
+  return steps.find((step) => step.id === id);
+}
+
+/** Same text, ignoring case, Latin accents, punctuation and extra spaces. */
+export function normalize(text: string): string {
+  return foldDiacritics(text)
+    .toLowerCase()
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, " ")
+    .trim();
+}
+
+export function isExactKeyword(text: string, keywords: string[]): boolean {
+  const written = normalize(text);
+  return written !== "" && keywords.some((keyword) => normalize(keyword) === written);
+}
+
+const OPT_OUT = new Set(["baja", "stop", "para", "parar", "no me escribas", "no me escribas mas"]);
+
+export function isOptOut(text: string): boolean {
+  return OPT_OUT.has(normalize(text));
+}
+
+export interface Resolved {
+  value: string;
+  option: number | null;
+  next: string | null;
+}
+
+/** A written answer: the button with that same text, or the free-text path. */
+export function resolveText(step: QuestionStep, text: string): Resolved {
+  const option = optionIndex(step, text);
+  return option >= 0
+    ? { value: step.options[option].title, option, next: step.options[option].next }
+    : { value: text.trim().slice(0, 1000), option: null, next: step.next };
+}
+
+export function optionIndex(step: QuestionStep, text: string): number {
+  const written = normalize(text);
+  return written ? step.options.findIndex((option) => normalize(option.title) === written) : -1;
+}
+
+/** Puts the person's name in, or removes the gap cleanly when it is unknown. */
+export function renderFlowText(text: string, username: string | null | undefined): string {
+  return username
+    ? text.replace(/\{username\}/gi, username)
+    : text.replace(/[ ,]*@?\{username\}/gi, "").trim();
+}
+
+const PAYLOAD = /^flow:([A-Za-z0-9_-]+):([A-Za-z0-9_-]+):(\d)$/;
+
+export function buildPayload(runId: string, stepId: string, option: number): string {
+  return `flow:${runId}:${stepId}:${option}`;
+}
+
+export function parsePayload(payload: string) {
+  const match = PAYLOAD.exec(payload);
+  return match ? { runId: match[1], stepId: match[2], option: Number(match[3]) } : null;
+}

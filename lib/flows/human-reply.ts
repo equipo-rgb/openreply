@@ -1,0 +1,79 @@
+/**
+ * Tells a message a person typed from one OpenReply sent.
+ *
+ * Instagram reports every outgoing message back as an "echo", and nothing in it
+ * says who wrote it. Two facts settle it: only an app can send a button
+ * template, and a plain text comes back exactly as it was sent. So the worker
+ * notes each plain text just before sending it, and an echo nobody noted was
+ * typed by hand. Noting it before the send is what leaves no race with the
+ * echo, which can arrive before the send call has even returned.
+ */
+import { createHash } from "node:crypto";
+import { prisma } from "@/lib/db/client";
+import { setPlainTextSendHook } from "@/lib/instagram/send-messages";
+import { getRedisConnection } from "@/lib/queue/client";
+
+const REMEMBER_SECONDS = 15 * 60;
+export const HUMAN_PAUSE_MS = 24 * 60 * 60 * 1000;
+
+function key(instagramId: string, text: string) {
+  const digest = createHash("sha256").update(text.replace(/\s+/g, "")).digest("hex");
+  return `flows:sent:${instagramId}:${digest}`;
+}
+
+/** Called once by the worker process. Replies typed in the dashboard run in
+ *  the web process, so they correctly count as a person's. */
+export function noteAutomaticTexts() {
+  setPlainTextSendHook(async (instagramId, text) => {
+    try {
+      await getRedisConnection().set(key(instagramId, text), "1", "EX", REMEMBER_SECONDS);
+    } catch (error) {
+      console.warn("[Flows] Could not note an automatic text:", String(error));
+    }
+  });
+}
+
+export interface EchoEvent {
+  instagramAccountId: string;
+  contactId: string;
+  text: string;
+}
+
+/** Quietens the flows for anyone a person has just answered by hand. */
+export async function pauseAfterHumanReplies(
+  echoes: EchoEvent[],
+  accountIds: Map<string, { id: string }>
+) {
+  for (const echo of echoes) {
+    try {
+      await pauseAfterHumanReply(echo, accountIds.get(echo.instagramAccountId)?.id);
+    } catch (error) {
+      // The rest of the delivery (people's own messages) must still go through.
+      console.warn("[Flows] Could not check a sent message:", String(error));
+    }
+  }
+}
+
+async function pauseAfterHumanReply(echo: EchoEvent, accountId: string | undefined) {
+  if (!accountId) return;
+  const active = await prisma.flow.count({
+    where: { instagramAccountId: accountId, isActive: true },
+  });
+  if (active === 0) return;
+  if (
+    echo.text &&
+    (await getRedisConnection().exists(key(echo.instagramAccountId, echo.text))) > 0
+  )
+    return;
+  const pausedUntil = new Date(Date.now() + HUMAN_PAUSE_MS);
+  await prisma.flowContact.upsert({
+    where: {
+      instagramAccountId_contactId: {
+        instagramAccountId: accountId,
+        contactId: echo.contactId,
+      },
+    },
+    create: { instagramAccountId: accountId, contactId: echo.contactId, pausedUntil },
+    update: { pausedUntil },
+  });
+}

@@ -13,6 +13,8 @@ const PANTALLAS = {
   editar: `/campaigns/${ids.apertura}/edit`, registro: "/logs", ajustes: "/settings",
   integraciones: "/integrations", diagnostico: "/diagnostics",
 };
+if (ids.conversacion)
+  Object.assign(PANTALLAS, { conversaciones: "/flows", "conversacion-nueva": "/flows/new", conversacion: `/flows/${ids.conversacion}` });
 const navegador = await chromium.launch();
 const errores = [];
 await Promise.all(

@@ -164,6 +164,9 @@ model InstagramAccount {
   dmLogs      DmLog[]
   linkClicks  LinkClick[]
   followerSnapshots FollowerSnapshot[]
+  flows       Flow[]
+  flowContacts FlowContact[]
+  flowRuns    FlowRun[]
 
   @@index([workspaceId])
 }
@@ -444,4 +447,121 @@ model ZernioConnection {
 model PostbackDelivery {
   id String @id
   createdAt DateTime @default(now())
+}
+
+// ─── D-IA: conversaciones por pasos ──────────────────────────────────────────
+
+enum FlowTrigger {
+  /// Someone sends a DM containing one of the keywords.
+  KEYWORD
+  /// Someone who already wrote to the account starts following it.
+  FOLLOW
+}
+
+enum FlowRunStatus {
+  ACTIVE
+  WAITING
+  DONE
+  HUMAN
+  EXPIRED
+  FAILED
+}
+
+enum FlowSendStatus {
+  PENDING
+  SENT
+  FAILED
+  UNCONFIRMED
+}
+
+model Flow {
+  id                 String      @id @default(cuid())
+  workspaceId        String
+  instagramAccountId String
+  name               String
+  trigger            FlowTrigger @default(KEYWORD)
+  keywords           String[]
+  wholeWordMatch     Boolean     @default(true)
+  /// Validated by lib/flows/definition.ts. The first step is the entry point.
+  steps              Json
+  isActive           Boolean     @default(false)
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
+
+  instagramAccount InstagramAccount @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
+  runs             FlowRun[]
+
+  @@index([workspaceId])
+  @@index([instagramAccountId, isActive])
+}
+
+/// One person's pass through a flow. `steps` is a copy taken at the start, so
+/// editing a flow never changes a conversation that is already under way.
+model FlowRun {
+  id                 String        @id @default(cuid())
+  flowId             String
+  instagramAccountId String
+  contactId          String
+  contactName        String?
+  steps              Json
+  stepId             String?
+  /// Grows with every step; together with the id it names each send once.
+  position           Int           @default(0)
+  status             FlowRunStatus @default(ACTIVE)
+  /// [{ stepId, saveAs, value, option, inputId, at }]
+  answers            Json          @default("[]")
+  startedBy          String
+  lastInputId        String
+  handedOffAt        DateTime?
+  alertedAt          DateTime?
+  errorMessage       String?
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  flow             Flow             @relation(fields: [flowId], references: [id], onDelete: Cascade)
+  instagramAccount InstagramAccount @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
+  sends            FlowSend[]
+
+  @@unique([flowId, startedBy])
+  @@index([instagramAccountId, contactId, status])
+  @@index([status, updatedAt])
+}
+
+/// Written before the message leaves, so a crash or an unclear answer from
+/// Instagram never turns into the same message sent twice.
+model FlowSend {
+  id           String         @id
+  runId        String
+  messageId    String?
+  status       FlowSendStatus @default(PENDING)
+  errorMessage String?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  run FlowRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@index([runId])
+  @@index([status, updatedAt])
+}
+
+/// Someone who wrote to the account (or was written to by hand) while it had
+/// a flow switched on.
+model FlowContact {
+  id                 String    @id @default(cuid())
+  instagramAccountId String
+  contactId          String
+  lastInboundAt      DateTime?
+  /// A person answered from the account: no flow talks until this passes.
+  pausedUntil        DateTime?
+  optedOutAt         DateTime?
+  follows            Boolean?
+  followCheckAt      DateTime?
+  followChecks       Int       @default(0)
+  welcomedAt         DateTime?
+  createdAt          DateTime  @default(now())
+
+  instagramAccount InstagramAccount @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
+
+  @@unique([instagramAccountId, contactId])
+  @@index([followCheckAt])
 }
