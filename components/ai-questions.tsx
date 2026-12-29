@@ -68,7 +68,7 @@ function Card({ question, severalAccounts, onDone }: { question: Question; sever
         {error && <p role="alert" className="text-sm text-error">{error}</p>}
         <div className="flex flex-wrap gap-2">
           <button className="ui-button ui-button-primary" disabled={busy || !answer.trim()}>Que lo aprenda</button>
-          <button type="button" className="ui-button" disabled={busy} onClick={() => void send({ do: "discard" })}>No hace falta</button>
+          <button type="button" className="ui-button" disabled={busy} onClick={() => void send({ do: "discard" })}>Descartar</button>
         </div>
       </form>
     </article>

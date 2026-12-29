@@ -298,10 +298,10 @@ function NextMenu({
   const robot = step.type === "ai";
   const title = button
     ? robot
-      ? `Si la IA elige «${button.title || "esta salida"}»`
+      ? `Si la IA elige «${button.title || "este camino"}»`
       : `Al pulsar «${button.title || "este botón"}»`
     : isButton
-      ? robot ? "¿Adónde lleva la salida nueva?" : "¿Qué hace el botón nuevo?"
+      ? robot ? "¿Adónde lleva el camino nuevo?" : "¿Qué hace el botón nuevo?"
       : robot
         ? "Si la IA no lo consigue"
         : hasAnswers(step)
@@ -443,10 +443,10 @@ function StepBox({ id, selected }: NodeProps) {
             <p className={`line-clamp-6 whitespace-pre-wrap break-words rounded-xl bg-surface-hover px-3 py-2 ${step.text ? "" : "text-muted"}`}>{(audio ? "" : step.text.replaceAll("{username}", "(su usuario)")) || (step.type === "ai" ? "Toca para decirle qué tiene que conseguir" : audio ? "Falta grabarlo. Toca aquí" : "Toca para escribir el mensaje")}</p>
           )}
           {step.type === "ai" && step.ask.length > 0 && <p className="line-clamp-3 break-words text-xs text-muted">Averigua: <span className="text-foreground">{step.ask.join(", ")}</span></p>}
-          {step.type === "ai" && buttons.length > 0 && <p className="text-xs text-muted">La IA elige una de estas salidas:</p>}
+          {step.type === "ai" && buttons.length > 0 && <p className="text-xs text-muted">La IA elige uno de estos caminos:</p>}
           {buttons.map((button, index) => (
             <div key={index} className="relative -mr-3 pr-3">
-              <span className={`rounded-lg border border-border-hover px-3 py-2 font-medium ${step.type === "ai" ? "line-clamp-3" : "block truncate text-center"}`}>{button.title || (step.type === "ai" ? "Salida sin nombre" : "Botón sin nombre")}{button.url !== undefined && <span aria-label="abre un enlace"> ↗</span>}</span>
+              <span className={`rounded-lg border border-border-hover px-3 py-2 font-medium ${step.type === "ai" ? "line-clamp-3" : "block truncate text-center"}`}>{button.title || (step.type === "ai" ? "Camino sin nombre" : "Botón sin nombre")}{button.url !== undefined && <span aria-label="abre un enlace"> ↗</span>}</span>
               {button.url === undefined && dot(`b${index}`)}
             </div>
           ))}
@@ -456,7 +456,7 @@ function StepBox({ id, selected }: NodeProps) {
         {step.tag && <p className="mt-2 truncate text-xs text-muted">Pone la etiqueta <strong className="font-medium text-foreground">{step.tag}</strong></p>}
         {buttons.length < maxButtons(step) && (
           <button type="button" className={`nodrag mt-2 min-h-9 w-full rounded-lg border border-dashed text-xs hover:bg-surface-hover ${origin === `${id}:add` ? "border-accent text-accent" : "border-[var(--ui-faint)]"}`} onClick={(event) => { event.stopPropagation(); open(id, "add", event.currentTarget); }}>
-            {step.type === "ai" ? "Añadir salida" : "Añadir botón"}
+            {step.type === "ai" ? "Añadir camino" : "Añadir botón"}
           </button>
         )}
         {problem && (!audio || audio.id) && <p className="mt-2 rounded-lg bg-warning/10 px-3 py-2 text-xs text-warning">{problem}</p>}

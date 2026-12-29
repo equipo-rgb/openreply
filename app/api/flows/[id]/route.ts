@@ -27,7 +27,7 @@ export async function GET(_request: NextRequest, { params }: Params) {
       runs: {
         orderBy: { createdAt: "desc" },
         take: 30,
-        select: { id: true, contactId: true, contactName: true, status: true, answers: true, createdAt: true },
+        select: { id: true, contactId: true, contactName: true, status: true, answers: true, createdAt: true, aiTurns: { where: { status: "REVIEW" }, select: { id: true }, take: 1 } },
       },
     },
   });
@@ -38,7 +38,7 @@ export async function GET(_request: NextRequest, { params }: Params) {
       ...flow,
       // Boxes saved before a field existed get it here: the editor counts on all of them.
       steps: parseSteps(flow.steps) ?? flow.steps,
-      runs: flow.runs.map((run) => ({ ...run, answers: readAnswers(run.answers) })),
+      runs: flow.runs.map(({ aiTurns, ...run }) => ({ ...run, answers: readAnswers(run.answers), toApprove: aiTurns.length > 0 })),
       results: await readResults(flow.id, parseSteps(flow.steps) ?? []),
     },
     clashes: await findClashes(flow),

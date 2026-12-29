@@ -80,9 +80,9 @@ export default function AiPage() {
   return (
     <div className="space-y-6">
       <p className="max-w-2xl text-sm text-muted">
-        La IA contesta dentro de tus conversaciones, donde pongas la caja «Contesta la IA».
+        La IA contesta en las conversaciones donde pongas la caja «Contesta la IA». Si lo activas en Configurar, también reenvía recursos a quien no le llegan.
       </p>
-      <div className="flex overflow-x-auto border-b border-border">
+      <div className="grid grid-cols-3 border-b border-border sm:flex">
         {([
           ["approve", "Por aprobar", pending.length],
           ["questions", "No supo contestar", questions.length],
@@ -93,7 +93,7 @@ export default function AiPage() {
             type="button"
             aria-pressed={shown === id}
             onClick={() => setTab(id)}
-            className={`min-h-11 shrink-0 border-b-2 px-2 text-sm sm:px-4 ${shown === id ? "border-accent font-medium" : "border-transparent text-muted hover:text-foreground"}`}
+            className={`min-h-11 border-b-2 px-2 py-2 text-sm leading-tight sm:px-4 ${shown === id ? "border-accent font-medium" : "border-transparent text-muted hover:text-foreground"}`}
           >
             {title}{count > 0 && ` (${count})`}
           </button>
@@ -335,7 +335,7 @@ function AccountForm({
           <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium">{data.connected ? "Volver a conectarla" : "Cómo se hace, son 3 pasos"}</summary>
           <ol className="list-decimal space-y-5 pl-5 text-sm">
             <li>
-              Abre <a className="font-medium text-accent underline" href="https://platform.claude.com/keys/workload-identity" target="_blank" rel="noreferrer">los permisos de Claude</a>, pulsa «Conectar carga de trabajo» y elige «Custom OIDC». En «Nombre» pon lo que quieras, por ejemplo openreply, y marca la casilla del final.
+              Abre <a className="font-medium text-accent underline" href="https://platform.claude.com/keys/workload-identity" target="_blank" rel="noreferrer">los permisos de Claude</a>, pulsa «Conectar carga de trabajo» y elige «Custom OIDC». En «Nombre» pon lo que quieras, por ejemplo openreply, y marca la casilla del final. Algunos nombres de esa página suenan raros o están en inglés: búscalos tal cual.
             </li>
             <li className="space-y-3">
               <p>Copia allí estos dos datos, cada uno en su casilla. En «Espacios de trabajo» elige el tuyo y deja lo demás como está.</p>
@@ -345,13 +345,13 @@ function AccountForm({
             <li className="space-y-3">
               <p>En el último paso, «Probar», sale un cuadro con código. Cópialo entero y pégalo aquí: OpenReply encuentra solo lo que necesita.</p>
               <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); void send({ connect: pasted }, "Conectada: Claude ya deja entrar a OpenReply."); }}>
-                <textarea className="ui-field min-h-24" rows={3} maxLength={5000} aria-label="Lo que te ha dado Claude" placeholder={"fdrl_…\n1a2b3c4d-…"} value={pasted} onChange={(event) => setPasted(event.target.value)} />
+                <textarea className="ui-field min-h-24" rows={3} maxLength={5000} aria-label="Lo que te ha dado Claude" placeholder="Pega aquí el cuadro entero, tal cual" value={pasted} onChange={(event) => setPasted(event.target.value)} />
                 <button className="ui-button ui-button-primary" disabled={busy || !pasted.trim()}>Conectar</button>
               </form>
             </li>
           </ol>
         </details>
-        <p className="text-sm text-muted">Cada respuesta gasta un poco del saldo de tu cuenta de Claude. Los planes Max, Ultra y Team traen saldo cada mes para esto: se activa en Claude, en Ajustes, Facturación. Con otro plan hay que comprarlo. Sin saldo, la IA no contesta y te pasa a la gente a ti.</p>
+        <p className="text-sm text-muted">Cada respuesta gasta un poco del saldo de tu cuenta de Claude. Los planes Max, Ultra y Team traen saldo cada mes para esto: se activa en Claude, en Ajustes, Facturación. Con otro plan hay que comprarlo. Sin saldo, la IA no contesta y te avisa para que contestes tú.</p>
       </section>
 
       <section className="panel space-y-5 rounded-xl p-5">
@@ -370,7 +370,7 @@ function AccountForm({
           <legend className="ui-label mb-2">Antes de enviar</legend>
           {([
             [false, "Me lo enseña y yo le doy a enviar", "Te avisa por Slack con cada respuesta. Lo mejor para empezar."],
-            [true, "Contesta sola", "Solo te pregunta si habla de dinero, números o promesas con palabras que no son tuyas, o en otro idioma."],
+            [true, "Contesta sola", "Envía sin preguntarte. Solo te consulta si va a decir un precio, un número o una promesa que tú no has escrito, o si contesta en otro idioma."],
           ] as const).map(([value, title, detail]) => (
             <label key={title} className={`flex min-h-11 cursor-pointer items-start gap-3 rounded-lg border px-4 py-3 text-sm ${settings.autoSend === value ? "border-accent bg-accent/5" : "border-border"}`}>
               <input type="radio" name="autoSend" className="mt-1 accent-[var(--ui-accent)]" checked={settings.autoSend === value} onChange={() => set({ autoSend: value })} />
@@ -384,7 +384,7 @@ function AccountForm({
           {number("maxPerPersonDay", "Mensajes a la misma persona al día")}
           {number("dailyBudgetCents", "Gasto máximo al día (dólares)", 100, 0.5)}
         </div>
-        <p className="ui-tabular text-sm text-muted">Hoy lleva gastados {dollars(data.spentCents)}. Si llega al máximo, deja de contestar y te pasa a la gente a ti.</p>
+        <p className="ui-tabular text-sm text-muted">Hoy lleva gastados {dollars(data.spentCents)}. Si llega al máximo, deja de contestar y te avisa para que contestes tú.</p>
         <label className="flex flex-col gap-2">
           <span className="ui-label">Cómo se presenta en su primer mensaje</span>
           <textarea className="ui-field field-sizing-content" rows={2} maxLength={200} value={settings.intro} onChange={(event) => set({ intro: event.target.value.replace(/\n/g, " ") })} />
@@ -404,7 +404,7 @@ function AccountForm({
           <input type="checkbox" className="mt-1 accent-[var(--ui-accent)]" checked={settings.resend} onChange={(event) => set({ resend: event.target.checked })} />
           <span>
             <span className="font-medium">Mandárselo sin que yo haga nada</span>
-            <span className="mt-1 block text-xs text-muted">Cuando te escriben «comenté y no me llega nada» o «me pasas la guía?», busca la campaña y le manda su mensaje tal como lo escribiste. Si pide seguirte, también lo pide aquí.</span>
+            <span className="mt-1 block text-xs text-muted">Cuando te escriben «comenté y no me llega nada» o «me pasas la guía?», busca la campaña y le manda su mensaje tal como lo escribiste. Si esa campaña exige que te sigan antes, aquí también.</span>
           </span>
         </label>
         <ul className="list-disc space-y-1 pl-5 text-sm text-muted">

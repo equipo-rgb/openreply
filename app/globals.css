@@ -201,6 +201,8 @@ select:focus-visible {
   .ui-button:disabled { opacity: 0.45; cursor: not-allowed; }
   .ui-button-primary { background: var(--ui-accent); border-color: transparent; color: #101113; font-weight: 600; }
   .ui-button-primary:hover { background: var(--ui-accent-hover); border-color: transparent; }
+  /* Dimmed green with dark letters cannot be read. */
+  .ui-button-primary:disabled { opacity: 1; background: var(--ui-surface-hover); border-color: var(--ui-border); color: var(--ui-muted); font-weight: 500; }
   .ui-button-danger { color: var(--ui-error); background: rgb(241 74 74 / 8%); border-color: rgb(241 74 74 / 25%); }
   .ui-button-danger:hover { background: rgb(241 74 74 / 15%); border-color: var(--ui-error); }
 
@@ -224,7 +226,7 @@ select:focus-visible {
 .dia-ui .ui-field { border-color: var(--ui-control-border); caret-color: var(--ui-accent); }
 .dia-ui button:disabled { cursor: not-allowed; }
 .dia-ui .ui-button:disabled:hover { border-color: var(--ui-border-hover); background: var(--ui-surface); }
-.dia-ui .ui-button-primary:disabled:hover { background: var(--ui-accent); border-color: transparent; }
+.dia-ui .ui-button-primary:disabled:hover { background: var(--ui-surface-hover); border-color: var(--ui-border); }
 .dia-ui .ui-button-danger:disabled:hover { background: rgb(241 74 74 / 8%); border-color: rgb(241 74 74 / 25%); }
 .dia-ui :is(button, input, textarea, select, a) { scroll-margin-block: 1rem; }
 .dia-ui .ui-switch {

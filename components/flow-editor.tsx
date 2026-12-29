@@ -223,7 +223,7 @@ export default function FlowEditor({
             <a className="ui-button" href="#probar">Probar</a>
           </>
         )}
-        <button type="button" className={`ui-button ${dirty || !flowId ? "ui-button-primary" : "disabled:opacity-100"}`} onClick={() => void save()} disabled={saving || (!dirty && !!flowId)} aria-busy={saving}>
+        <button type="button" className="ui-button ui-button-primary" onClick={() => void save()} disabled={saving || (!dirty && !!flowId)} aria-busy={saving}>
           {saving ? "Guardando…" : !flowId ? "Crear conversación" : dirty ? "Guardar cambios" : "Guardado"}
         </button>
       </div>

@@ -110,7 +110,7 @@ export function missing(step: FlowStep): string | null {
   if (reminder && !reminder.text.trim()) return "Falta el texto del recordatorio";
   if (step.type === "ai") {
     if (!step.text.trim()) return "Falta decirle qué tiene que conseguir";
-    return buttons.some((button) => !button.title.trim()) ? "Falta el nombre de una salida" : null;
+    return buttons.some((button) => !button.title.trim()) ? "Falta el nombre de un camino" : null;
   }
   if (step.audio) return step.audio.id ? null : "Falta grabar el audio";
   if (!step.text.trim()) return "Falta el texto";

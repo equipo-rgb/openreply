@@ -109,7 +109,7 @@ así que la versión anterior sigue funcionando sobre la misma base.
   personas no está permitido por Anthropic, así que no se ofrece.
 - **Cómo contesta.** Espera un rato al azar entre el mínimo y el máximo elegidos (de
   45 a 150 segundos de fábrica) y responde de una vez a todo lo que se haya escrito
-  mientras. Solo puede hacer cuatro cosas: contestar, elegir una salida de la caja,
+  mientras. Solo puede hacer cuatro cosas: contestar, elegir un camino de la caja,
   dejárselo a una persona o callarse. Los enlaces los mandan siempre las cajas fijas.
 - **Avisa de que es una IA**, una vez al día por persona. Lo pone el programa y no se
   puede quitar: el artículo 50 del reglamento europeo de IA obliga desde el 2 de

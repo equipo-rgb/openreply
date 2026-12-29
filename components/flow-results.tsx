@@ -23,7 +23,7 @@ export default function FlowResults({ results }: { results: Results }) {
         {bar("Empezaron", started)}
         {bar("Contestaron algo", answered)}
         {bar("Abrieron un enlace", opened)}
-        {bar("Te tocó seguir a ti", handedOver)}
+        {bar("Tuviste que contestar tú", handedOver)}
       </ul>
       {choices.map(({ stepId, options }) => (
         <div key={stepId}>

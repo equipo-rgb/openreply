@@ -100,7 +100,7 @@ const aiStep = z.object({
   /** What it has to achieve. It is never sent. */
   text: z.string().trim().min(1, "Falta decirle a la IA qué tiene que conseguir").max(1500),
   options: z
-    .array(z.object({ title: z.string().trim().min(1, "Falta el nombre de una salida de la IA").max(120), next }))
+    .array(z.object({ title: z.string().trim().min(1, "Falta el nombre de un camino de la IA").max(120), next }))
     .max(MAX_EXITS)
     .default([]),
   maxMessages: z.number().int().min(1).max(15).default(6),
@@ -191,7 +191,7 @@ export const flowStepsSchema = z
       if (step.type === "ai") {
         const names = step.options.map((option) => normalize(option.title));
         if (new Set(names).size !== names.length)
-          problem(index, `El paso ${n} tiene dos salidas iguales`);
+          problem(index, `El paso ${n} tiene dos caminos iguales`);
         return;
       }
       const buttons =

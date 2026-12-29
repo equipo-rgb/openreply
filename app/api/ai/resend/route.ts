@@ -32,7 +32,7 @@ export async function POST(request: NextRequest) {
     ? await chooseResource({ instagramAccountId: account.id, contactId: null, said: [text], asked: false })
     : ({ kind: "other" } as const);
   const result = {
-    send: () => `Le mando «${choice.kind === "send" ? choice.resource.name : ""}».`,
+    send: () => `Le mandaría el mensaje de tu campaña «${choice.kind === "send" ? choice.resource.name : ""}».`,
     ask: () => `Le pregunto: «${choice.kind === "ask" ? choice.question : ""}».`,
     person: () => "No le contesto y te aviso a ti por Slack.",
     other: () => "No hago nada: no parece que le falte un recurso ni que pida uno.",

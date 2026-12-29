@@ -138,7 +138,7 @@ function ResourceStart({ draft, onChange }: StartProps) {
           {WAITS.map(([minutes, title]) => <option key={minutes} value={minutes}>{title}</option>)}
         </select>
       </label>
-      <p className="text-xs text-muted">Si la campaña tiene un mensaje de después, sale esta conversación en su lugar. A cada persona le llega una vez cada 30 días como mucho.</p>
+      <p className="text-xs text-muted">Si la campaña tiene un mensaje de después, esta conversación lo sustituye. A cada persona le llega una vez cada 30 días como mucho.</p>
     </>
   );
 }
@@ -329,7 +329,7 @@ function AiForm({ step, steps, onChange, onChoose }: StepFormProps<AiStep>) {
       </div>
       <AskField step={step} onChange={onChange} />
       <div className="space-y-3">
-        <h3 className="ui-label">Salidas: por dónde puede seguir</h3>
+        <h3 className="ui-label">Caminos por los que puede seguir</h3>
         {step.options.map((option, index) => (
           <div key={index} className="space-y-3 rounded-lg border border-border p-3">
             <label className="flex flex-col gap-2">
@@ -337,11 +337,11 @@ function AiForm({ step, steps, onChange, onChoose }: StepFormProps<AiStep>) {
               <textarea className="ui-field field-sizing-content" rows={2} maxLength={120} placeholder="Tiene una empresa y quiere que se lo montemos" value={option.title} onChange={(event) => set(index, event.target.value.replace(/\n/g, " "))} />
             </label>
             <NextSelect label="Entonces" value={option.next ?? "end"} current={step.id} steps={steps} onChoose={(choice) => onChoose(`b${index}`, choice)} />
-            <button type="button" className="ui-button w-full" aria-label={`Quitar la salida ${option.title || index + 1}`} onClick={() => onChange({ ...step, options: step.options.filter((_, i) => i !== index) })}>Quitar salida</button>
+            <button type="button" className="ui-button w-full" aria-label={`Quitar el camino ${option.title || index + 1}`} onClick={() => onChange({ ...step, options: step.options.filter((_, i) => i !== index) })}>Quitar camino</button>
           </div>
         ))}
         {step.options.length < MAX_EXITS && (
-          <button type="button" className="ui-button w-full" onClick={() => onChange({ ...step, options: [...step.options, { title: "", next: null }] })}>Añadir salida</button>
+          <button type="button" className="ui-button w-full" onClick={() => onChange({ ...step, options: [...step.options, { title: "", next: null }] })}>Añadir camino</button>
         )}
       </div>
       <label className="flex flex-col gap-2">
@@ -375,18 +375,18 @@ function MessageForm({ step, steps, onChange, onChoose }: StepFormProps<Exclude<
     <>
       {audio && step.type !== "handoff" && <AudioField audio={audio} onChange={(recorded) => onChange({ ...step, audio: recorded })} />}
       {step.type === "handoff" && (
-        <p className="text-sm text-muted">No se le escribe nada más solo. Te llega un aviso a Slack para que sigas tú desde Instagram.</p>
+        <p className="text-sm text-muted">A partir de aquí no se le envía nada automático. Te llega un aviso a Slack para que sigas tú desde Instagram.</p>
       )}
       <div className="flex flex-col gap-2">
         <label htmlFor={textId} className="ui-label">
-          {step.type === "handoff" ? "Último mensaje del bot (opcional)" : audio ? "Qué dices en el audio (opcional)" : "Qué le escribes"}
+          {step.type === "handoff" ? "Último mensaje automático (opcional)" : audio ? "Qué dices en el audio (opcional)" : "Qué le escribes"}
         </label>
         <textarea id={textId} className="ui-field min-h-24 field-sizing-content" rows={3} maxLength={audio ? MAX_TRANSCRIPT : limit} value={step.text} onChange={(event) => onChange({ ...step, text: event.target.value })} />
         {audio ? (
           <p className="text-xs text-muted">La persona no lo ve. Es para que tú sepas qué audio es y para que la IA sepa qué has dicho.</p>
         ) : (
           <p className="flex justify-between gap-3 text-xs text-muted">
-            <span>{"{username}"} se cambia por su usuario</span>
+            <span>Escribe {"{username}"} donde quieras que salga su usuario</span>
             <span className="ui-tabular">{step.text.length}/{limit}</span>
           </p>
         )}

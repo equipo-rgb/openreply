@@ -74,7 +74,7 @@ await Promise.all(
     const reenvio = ajustes.locator("section", { hasText: "4. Si a alguien no le llega un recurso" }).last();
     await reenvio.getByLabel("Pruébalo, no se manda nada").fill("comenté DUO y no me llega nada");
     await reenvio.getByRole("button", { name: "Ver qué haría" }).click();
-    await reenvio.getByText("Le mando «").waitFor({ timeout: 15_000 });
+    await reenvio.getByText("Le mandaría el mensaje de tu campaña «").waitFor({ timeout: 15_000 });
     await reenvio.screenshot({ path: `${carpeta}/${tam}-reenvio.png` });
     await ajustes.getByText("Volver a conectarla").click();
     await ajustes.getByRole("button", { name: "Copiar Claim de sujeto (sub)" }).waitFor({ timeout: 5000 });
@@ -132,8 +132,9 @@ await Promise.all(
     await foto("empieza-reel");
     if (tam === "escritorio") {
       await nueva.locator(".react-flow__node-step").first().click();
-      await nueva.locator("aside select").last().selectOption("audio");
-    } else await nueva.getByLabel(/^(Si escribe otra cosa|Cuando conteste|Después de este mensaje)/).first().selectOption("audio");
+    }
+    const caja = tam === "escritorio" ? nueva.locator("aside") : nueva;
+    await caja.getByLabel(/^(Si escribe otra cosa|Cuando conteste|Después de este mensaje)/).first().selectOption("audio", { timeout: 15_000 });
     await nueva.getByRole("button", { name: "Grabar", exact: true }).scrollIntoViewIfNeeded();
     await foto("audio-vacio");
     await nueva.getByRole("button", { name: "Grabar", exact: true }).click();

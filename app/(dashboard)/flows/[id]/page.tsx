@@ -14,6 +14,8 @@ interface Person {
   contactName: string | null;
   status: "ACTIVE" | "WAITING" | "DONE" | "HUMAN" | "EXPIRED" | "FAILED";
   answers: Array<{ saveAs: string; value: string }>;
+  /** The AI has written an answer and it waits for a yes. */
+  toApprove: boolean;
   createdAt: string;
 }
 
@@ -109,7 +111,7 @@ export default function FlowPage() {
               <li key={person.id} className="text-sm">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <Link className="font-medium hover:underline" href={`/contacts/${flow.instagramAccountId}/${person.contactId}`}>{person.contactName ? `@${person.contactName}` : "Sin nombre visible"}</Link>
-                  <span className={`text-xs ${person.status === "HUMAN" ? "text-accent" : person.status === "FAILED" ? "text-error" : "text-muted"}`}>{STATUS[person.status]}</span>
+                  <span className={`text-xs ${person.toApprove || person.status === "HUMAN" ? "text-accent" : person.status === "FAILED" ? "text-error" : "text-muted"}`}>{person.toApprove ? "Te toca aprobar la respuesta" : STATUS[person.status]}</span>
                 </div>
                 <dl className="mt-1 space-y-1 text-xs text-muted">
                   {person.answers.map((item, index) => (
