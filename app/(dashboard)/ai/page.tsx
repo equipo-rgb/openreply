@@ -344,7 +344,7 @@ function AccountForm({ data, onSaved }: { data: AccountAi; onSaved: (data: Accou
           </span>
         </label>
         <ul className="list-disc space-y-1 pl-5 text-sm text-muted">
-          <li>Si no sabe cuál es, le pregunta una vez qué palabra puso.</li>
+          <li>Si no sabe cuál es, le pregunta una vez qué palabra puso o de qué iba el vídeo.</li>
           <li>Te avisa por Slack si no lo encuentra, si ya se lo reenvió y sigue sin llegarle, o si está molesto o habla de un pago.</li>
           <li>A los demás mensajes no les contesta.</li>
         </ul>

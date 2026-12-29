@@ -34,6 +34,15 @@ export interface Resource {
 
 export type Choice = { kind: "send"; resource: Resource } | { kind: "ask" } | { kind: "person" } | { kind: "other" };
 
+const QUESTION = "Perdona! Que palabra pusiste y de que iba el video? Te lo mando en cuanto me digas";
+/** They already said the word, but several reels share it. */
+const QUESTION_VIDEO = "Perdona! De que iba el video donde lo comentaste? Te lo mando en cuanto me digas";
+
+export const questionFor = (said: string[], resources: Resource[]) =>
+  resources.some((resource) => resource.keywords.length > 0 && matchKeywords(said.join("\n"), resource.keywords, true).matched)
+    ? QUESTION_VIDEO
+    : QUESTION;
+
 /** Without the AI: the word they wrote, or what they asked for lately. */
 export function guess(said: string[], resources: Resource[], asked: boolean): Choice {
   const text = said.join("\n");
@@ -73,7 +82,7 @@ export async function whichResource({
   model: string;
   said: string[];
   resources: Resource[];
-  /** It has already been asked which word they wrote. */
+  /** They have already been asked which one it was. */
   asked: boolean;
   onCost: (costMicros: number) => Promise<void>;
 }): Promise<Choice> {
@@ -88,7 +97,7 @@ export async function whichResource({
     connection,
     model,
     system: [{ type: "text", text: RULES }],
-    content: `Recursos:\n${list || "Ninguno."}\n\n${asked ? "Ya se le ha preguntado qué palabra puso en el comentario.\n\n" : ""}${said.map((text) => `<persona>${clean(text)}</persona>`).join("\n")}`,
+    content: `Recursos:\n${list || "Ninguno."}\n\n${asked ? "Ya se le ha preguntado qué palabra puso o de qué iba el vídeo.\n\n" : ""}${said.map((text) => `<persona>${clean(text)}</persona>`).join("\n")}`,
     shape,
     onCost,
   });

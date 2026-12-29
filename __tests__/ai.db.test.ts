@@ -57,7 +57,7 @@ import { pauseAfterHumanReplies } from "../lib/flows/human-reply";
 import { handleFlowMessage, readAnswers } from "../lib/flows/run";
 import { knownTags } from "../lib/flows/tags";
 import { RateLimitError } from "../lib/meta/client";
-import { openResend, QUESTION, settleResend, sweepResends } from "../lib/flows/resend";
+import { openResend, settleResend, sweepResends } from "../lib/flows/resend";
 import { recipientTokens } from "../lib/tracking/server";
 
 const STEPS = [
@@ -437,11 +437,21 @@ describe.skipIf(!DATABASE_URL)("the AI in a conversation, on a real Postgres", (
       await complain("comenté en un video y nada");
       answers = [{ action: "ask", resource: 0 } as Answer];
       expect(await settle()).toBeNull();
-      expect(sent()).toEqual([QUESTION]);
+      expect(sent()).toEqual([expect.stringContaining("Que palabra pusiste")]);
       expect(await complain("duo")).toBe(true);
       answers = [{ action: "send", resource: 2 } as Answer];
       expect(await settle()).toMatchObject({ kind: "send" });
       expect(sent()).toHaveLength(1);
+    });
+
+    it("asks about the video, not the word, when several reels share the word they said", async () => {
+      await campaign("excel2", "Claude Code en 20 minutos", ["CLAUDE"], "Otro mensaje");
+      await complain("puse claude y no me llega");
+      answers = [{ action: "ask", resource: 0 } as Answer];
+      await settle();
+      expect(sent()).toEqual([expect.stringContaining("De que iba el video")]);
+      expect(sent()[0]).not.toContain("palabra");
+      await state.db.automation.delete({ where: { id: "excel2" } });
     });
 
     it("tells a person when asking did not help, and never asks twice", async () => {
@@ -479,7 +489,7 @@ describe.skipIf(!DATABASE_URL)("the AI in a conversation, on a real Postgres", (
       await complain("comenté en un video y nada");
       await settle();
       expect(asked).toHaveLength(2);
-      expect(sent()).toEqual([QUESTION]);
+      expect(sent()).toEqual([expect.stringContaining("Que palabra pusiste")]);
       expect((await rows())[1].status).toBe("PERSON");
     });
 

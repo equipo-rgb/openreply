@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { soundsMissing } from "@/lib/ai/which-resource";
 import { prisma } from "@/lib/db/client";
-import { chooseResource, QUESTION } from "@/lib/flows/resend";
+import { chooseResource } from "@/lib/flows/resend";
 import { firstProblem } from "@/lib/flows/store";
 import { canManageWorkspace, getCurrentWorkspaceContext } from "@/lib/workspace-access";
 
@@ -33,7 +33,7 @@ export async function POST(request: NextRequest) {
     : ({ kind: "other" } as const);
   const result = {
     send: () => `Le mando otra vez «${choice.kind === "send" ? choice.resource.name : ""}».`,
-    ask: () => `Le pregunto: «${QUESTION}».`,
+    ask: () => `Le pregunto: «${choice.kind === "ask" ? choice.question : ""}».`,
     person: () => "No le contesto y te aviso a ti por Slack.",
     other: () => "No hago nada: no parece alguien a quien no le ha llegado un recurso.",
   }[choice.kind]();

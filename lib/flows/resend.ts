@@ -10,7 +10,7 @@ import type { Resend } from "@/app/generated/prisma/client";
 import { connectionOf } from "@/lib/ai/claude";
 import { overBudget, recordSpend, spentToday } from "@/lib/ai/settings";
 import { NoAnswer } from "@/lib/ai/think";
-import { guess, soundsLikeTrouble, soundsMissing, whichResource, type Choice, type Resource } from "@/lib/ai/which-resource";
+import { guess, questionFor, soundsLikeTrouble, soundsMissing, whichResource, type Choice, type Resource } from "@/lib/ai/which-resource";
 import { releaseWorkspaceDMReservation, reserveWorkspaceDMSend } from "@/lib/billing/usage";
 import { prisma } from "@/lib/db/client";
 import { createInstagramContext, resolveRecipientName, sendDirectMessage } from "@/lib/instagram/provider";
@@ -30,7 +30,8 @@ const LOGS_MS = 30 * 24 * HOUR;
 /** Beyond this, whatever else they write in one go is not read. */
 const MAX_SAID = 10;
 
-export const QUESTION = "Perdona! Que palabra pusiste en el comentario? Te lo mando en cuanto me digas";
+/** What to do, with the words to ask when it is not clear. */
+export type Decision = Exclude<Choice, { kind: "ask" }> | { kind: "ask"; question: string };
 
 interface Incoming {
   instagramAccountId: string;
@@ -187,9 +188,11 @@ export async function chooseResource({
   contactId: string | null;
   said: string[];
   asked: boolean;
-}): Promise<Choice> {
+}): Promise<Decision> {
   if (said.some(soundsLikeTrouble)) return { kind: "person" };
   const resources = await resourcesFor(instagramAccountId, contactId);
+  const decide = (choice: Choice): Decision =>
+    choice.kind === "ask" ? { kind: "ask", question: questionFor(said, resources) } : choice;
   const settings = await prisma.aiSettings.findUnique({ where: { instagramAccountId } });
   const connection = connectionOf(settings);
   // The same limit per person as in the conversations.
@@ -203,19 +206,21 @@ export async function chooseResource({
     !overBudget(settings, await spentToday(instagramAccountId))
   )
     try {
-      return await whichResource({
-        connection,
-        model: settings.model,
-        said,
-        resources,
-        asked,
-        onCost: (cost) => recordSpend(instagramAccountId, cost),
-      });
+      return decide(
+        await whichResource({
+          connection,
+          model: settings.model,
+          said,
+          resources,
+          asked,
+          onCost: (cost) => recordSpend(instagramAccountId, cost),
+        })
+      );
     } catch (error) {
       if (!(error instanceof NoAnswer)) throw error;
       console.warn("[Resend] Without the AI:", error.message);
     }
-  return guess(said, resources, asked);
+  return decide(guess(said, resources, asked));
 }
 
 export type Settled = { kind: "send"; automationId: string } | { kind: "pass"; text: string; receivedAt: Date } | null;
@@ -244,7 +249,7 @@ export async function settleResend(id: string): Promise<Settled> {
   let reason: string | null = null;
   let status: Resend["status"];
   // Switched off while it waited.
-  const choice: Choice = account.aiSettings?.resend
+  const choice: Decision = account.aiSettings?.resend
     ? await chooseResource({ instagramAccountId, contactId, said, asked: row.asked })
     : { kind: "other" };
   if (choice.kind === "send") {
@@ -267,7 +272,8 @@ export async function settleResend(id: string): Promise<Settled> {
   if (saved.count === 0) return null;
   if (status === "SENT" && automationId) return { kind: "send", automationId };
   if (status === "PASSED") return pass;
-  if (status === "ASKED" && !(await ask(row, account))) await leaveToPerson(row, account, "no he podido preguntarle qué palabra puso");
+  if (choice.kind === "ask" && status === "ASKED" && !(await ask(row, account, choice.question)))
+    await leaveToPerson(row, account, "no he podido preguntarle cuál era");
   if (status === "PERSON") await leaveToPerson(row, account, reason ?? "");
   return null;
 }
@@ -296,12 +302,12 @@ async function sentLately(row: Resend, resource: Resource) {
 
 type Account = Parameters<typeof createInstagramContext>[0] & { instagramId: string; workspaceId: string };
 
-async function ask(row: Resend, account: Account): Promise<boolean> {
+async function ask(row: Resend, account: Account, question: string): Promise<boolean> {
   const usage = await reserveWorkspaceDMSend(account.workspaceId);
   try {
     if (!usage.allowed) return false;
     const context = await createInstagramContext(account);
-    await sendDirectMessage({ context, instagramAccountId: account.instagramId, userId: row.contactId, message: QUESTION });
+    await sendDirectMessage({ context, instagramAccountId: account.instagramId, userId: row.contactId, message: question });
     return true;
   } catch (error) {
     console.error(`[Resend] Could not ask in ${row.id}:`, describe(error));
