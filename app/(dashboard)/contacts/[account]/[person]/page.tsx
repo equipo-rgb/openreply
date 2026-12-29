@@ -3,16 +3,17 @@
 /** Everything known about one person. */
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Contact } from "@/lib/contacts/filter";
 import type { Moment } from "@/lib/contacts/store";
 
-const WHO: Record<Moment["kind"], string> = {
-  asked: "text-foreground",
-  opened: "text-accent",
-  said: "text-foreground",
-  sent: "text-muted",
-  failed: "text-error",
+/** A chat: what they write on one side, what they get on the other. */
+const LOOK: Record<Moment["kind"], string> = {
+  asked: "self-center rounded-xl bg-accent/5 text-center",
+  opened: "self-center rounded-xl text-center text-accent",
+  said: "self-start rounded-2xl bg-surface-hover",
+  sent: "self-end rounded-2xl bg-accent/15",
+  failed: "self-center rounded-xl bg-error/10 text-center text-error",
 };
 
 export default function ContactPage() {
@@ -23,6 +24,12 @@ export default function ContactPage() {
   const [note, setNote] = useState("");
   const [tag, setTag] = useState("");
   const [saved, setSaved] = useState(false);
+  const chat = useRef<HTMLOListElement>(null);
+  const loaded = data !== null;
+  // The latest is at the bottom, as in any chat.
+  useEffect(() => {
+    if (loaded) chat.current?.scrollTo({ top: chat.current.scrollHeight });
+  }, [loaded]);
 
   const load = useCallback(async () => {
     try {
@@ -83,17 +90,14 @@ export default function ContactPage() {
       </div>
 
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
-        <section className="panel rounded-xl p-5 max-lg:order-last">
+        <section className="panel rounded-xl p-5">
           <h3 className="mb-4 text-base font-medium">Todo lo que ha pasado</h3>
           {history.length === 0 && <p className="text-sm text-muted">Todavía nada.</p>}
-          <ol className="space-y-4">
-            {history.map((moment, index) => (
-              <li key={index} className="text-sm">
-                <p className={`whitespace-pre-wrap break-words ${WHO[moment.kind]}`}>
-                  {moment.kind === "said" && <span className="font-medium">Escribió: </span>}
-                  {moment.kind === "sent" && <span className="font-medium">Le llegó: </span>}
-                  {moment.text}
-                </p>
+          <ol ref={chat} tabIndex={0} aria-label="Historial" className="flex max-h-[65vh] flex-col gap-3 overflow-y-auto *:shrink-0">
+            {[...history].reverse().map((moment, index) => (
+              <li key={index} className={`max-w-[85%] px-4 py-2 text-sm ${LOOK[moment.kind]}`}>
+                {(moment.kind === "said" || moment.kind === "sent") && <span className="sr-only">{moment.kind === "said" ? "Escribió: " : "Le llegó: "}</span>}
+                <p className="whitespace-pre-wrap break-words">{moment.text}</p>
                 <time className="mt-1 block text-xs text-muted" dateTime={moment.at}>{new Date(moment.at).toLocaleString("es-ES", { dateStyle: "medium", timeStyle: "short" })}</time>
               </li>
             ))}

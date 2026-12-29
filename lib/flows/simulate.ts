@@ -98,7 +98,7 @@ export function simulate(
   return stop();
 }
 
-const HANDED_OVER = "El bot se para. Te llega un aviso a Slack y sigues tú.";
+const HANDED_OVER = "A partir de aquí te toca a ti. Te llega un aviso a Slack.";
 
 /** What the AI gets to read of a preview. */
 export function asConversation(opening: string, lines: PreviewLine[]): Line[] {

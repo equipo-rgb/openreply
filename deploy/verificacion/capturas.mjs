@@ -56,6 +56,14 @@ await Promise.all(
       await pagina.close();
     }
     if (!ids.conIa) return;
+    const ajustes = await dentro.newPage();
+    await ajustes.setViewportSize({ width: viewport.width, height: 3200 });
+    await ajustes.goto(`${BASE}/ai`, { waitUntil: "load" });
+    await ajustes.getByRole("button", { name: "Configurar" }).click({ timeout: 15_000 });
+    await ajustes.getByText("1. Conéctala con Claude").waitFor({ timeout: 15_000 });
+    await ajustes.waitForTimeout(500);
+    await ajustes.screenshot({ path: `${carpeta}/${tam}-ia-configurar.png` });
+    await ajustes.close();
     // La caja de la IA abierta y una prueba hablando con ella.
     const pagina = await dentro.newPage();
     let consultas = 0;

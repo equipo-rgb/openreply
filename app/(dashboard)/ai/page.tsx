@@ -28,17 +28,18 @@ interface Pending {
 }
 
 const MODEL_NAMES: Array<[ModelId, string]> = [
-  ["claude-haiku-5-5", "Haiku 5.5: el más barato"],
-  ["claude-sonnet-5-6", "Sonnet 5.6: el equilibrado"],
-  ["claude-opus-5-6", "Opus 5.6: el más listo"],
+  ["claude-haiku-5-5", "El más barato (Haiku 5.5)"],
+  ["claude-sonnet-5-6", "Equilibrado, recomendado (Sonnet 5.6)"],
+  ["claude-opus-5-6", "El más listo y el más caro (Opus 5.6)"],
 ];
 const dollars = (cents: number) =>
-  `${(cents / 100).toLocaleString("es-ES", { minimumFractionDigits: 2, maximumFractionDigits: cents > 0 && cents < 10 ? 4 : 2 })} $`;
+  cents > 0 && cents < 1 ? "menos de 0,01 $" : `${(cents / 100).toLocaleString("es-ES", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} $`;
 
 export default function AiPage() {
   const [accounts, setAccounts] = useState<AccountAi[] | null>(null);
   const [pending, setPending] = useState<Pending[]>([]);
   const [chosen, setChosen] = useState("");
+  const [tab, setTab] = useState<"approve" | "setup" | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const loadPending = useCallback(async () => {
@@ -61,24 +62,30 @@ export default function AiPage() {
   }, [loadPending]);
 
   const current = accounts?.find((entry) => entry.account.id === chosen) ?? accounts?.[0];
+  // Until someone picks one, it opens on whatever needs doing.
+  const shown = tab ?? (pending.length > 0 ? "approve" : "setup");
   return (
     <div className="space-y-6">
       <p className="max-w-2xl text-sm text-muted">
-        La IA contesta dentro de tus conversaciones, donde pongas la caja «Que conteste la IA». Aquí le cuentas quién eres y hasta dónde puede llegar.
+        La IA contesta dentro de tus conversaciones, donde pongas la caja «Contesta la IA».
       </p>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className={`ui-button ${shown === "approve" ? "ui-button-primary" : ""}`} aria-pressed={shown === "approve"} onClick={() => setTab("approve")}>Por aprobar ({pending.length})</button>
+        <button type="button" className={`ui-button ${shown === "setup" ? "ui-button-primary" : ""}`} aria-pressed={shown === "setup"} onClick={() => setTab("setup")}>Configurar</button>
+      </div>
       {error && <p role="alert" className="rounded-xl border border-error/30 bg-error/10 p-4 text-sm">{error}</p>}
 
-      {pending.length > 0 && (
+      {shown === "approve" && (
         <section aria-label="Por aprobar" className="space-y-3">
-          <h2 className="text-lg font-semibold">Esperan tu visto bueno ({pending.length})</h2>
+          <p className="text-sm">{pending.length > 0 ? "Esto es lo que quiere contestar. No sale nada hasta que le des a Enviar." : "No hay nada esperando. Cuando la IA quiera contestar algo y necesite tu visto bueno, aparecerá aquí."}</p>
           {pending.map((turn) => (
-            <PendingCard key={turn.id} turn={turn} onDone={() => setPending((list) => list.filter((other) => other.id !== turn.id))} />
+            <PendingCard key={turn.id} turn={turn} onDone={() => { setTab("approve"); setPending((list) => list.filter((other) => other.id !== turn.id)); }} />
           ))}
         </section>
       )}
 
-      {!accounts && !error && <div className="panel h-96 rounded-xl" aria-label="Cargando" />}
-      {accounts && accounts.length > 1 && (
+      {shown === "setup" && !accounts && !error && <div className="panel h-96 rounded-xl" aria-label="Cargando" />}
+      {shown === "setup" && accounts && accounts.length > 1 && (
         <label className="flex flex-col gap-2 sm:w-64">
           <span className="ui-label">Cuenta de Instagram</span>
           <select className="ui-field" value={current?.account.id} onChange={(event) => setChosen(event.target.value)}>
@@ -88,11 +95,14 @@ export default function AiPage() {
       )}
       {accounts?.length === 0 && <p className="panel rounded-xl p-5 text-sm">Conecta antes una cuenta de Instagram en Ajustes.</p>}
       {current && (
-        <AccountForm
-          key={current.account.id}
-          data={current}
-          onSaved={(updated) => setAccounts((list) => list?.map((other) => (other.account.id === updated.account.id ? updated : other)) ?? null)}
-        />
+        // Hidden, not removed: looking at the other tab must not lose what was being written.
+        <div hidden={shown !== "setup"}>
+          <AccountForm
+            key={current.account.id}
+            data={current}
+            onSaved={(updated) => setAccounts((list) => list?.map((other) => (other.account.id === updated.account.id ? updated : other)) ?? null)}
+          />
+        </div>
       )}
     </div>
   );
@@ -140,9 +150,9 @@ function PendingCard({ turn, onDone }: { turn: Pending; onDone: () => void }) {
       {turn.warning && <p className="rounded-lg bg-warning/10 px-3 py-2 text-sm text-warning">{turn.warning}</p>}
       {turn.reason && <p className="text-xs text-muted">Por qué: {turn.reason}</p>}
       {error && <p role="alert" className="text-sm text-error">{error}</p>}
-      <div className="flex flex-wrap gap-2">
+      <div className="grid gap-2 sm:flex sm:flex-wrap">
         <button type="button" className="ui-button ui-button-primary" disabled={busy || (!reply.trim() && !turn.exit)} onClick={() => void answer({ do: "send", reply })}>Enviar</button>
-        <button type="button" className="ui-button" disabled={busy} onClick={() => void answer({ do: "person" })}>Contesto yo desde Instagram</button>
+        <button type="button" className="ui-button" disabled={busy} onClick={() => void answer({ do: "person" })}>Le contesto a mano en Instagram</button>
         <button type="button" className="ui-button" disabled={busy} onClick={() => void answer({ do: "silence" })}>No contestar</button>
       </div>
     </article>
@@ -208,11 +218,14 @@ function AccountForm({ data, onSaved }: { data: AccountAi; onSaved: (data: Accou
       </p>
 
       <section className="panel space-y-4 rounded-xl p-5">
-        <h2 className="text-base font-medium">1. Clave de Claude</h2>
-        <p className="text-sm text-muted">
-          Se crea en <a className="font-medium text-accent underline" href="https://platform.claude.com/settings/keys" target="_blank" rel="noreferrer">la consola de Claude</a> y se paga aparte, según lo que se use. Tu suscripción de Claude no sirve para esto. Se guarda cifrada y nadie puede volver a leerla.
-        </p>
-        {data.key && <p className="text-sm">Hay una clave puesta: <strong className="font-medium">{data.key}</strong></p>}
+        <h2 className="text-base font-medium">1. Conéctala con Claude</h2>
+        <ol className="list-decimal space-y-1 pl-5 text-sm">
+          <li>Entra en <a className="font-medium text-accent underline" href="https://platform.claude.com/settings/keys" target="_blank" rel="noreferrer">la página de claves de Claude</a>.</li>
+          <li>Crea una clave y cópiala entera. Empieza por sk-ant.</li>
+          <li>Pégala aquí. Se guarda cifrada y no se vuelve a enseñar.</li>
+        </ol>
+        <p className="text-sm text-muted">Se paga aparte, según lo que contestes. Tu suscripción de Claude no sirve para esto.</p>
+        {data.key && <p className="text-sm text-success">✓ Conectada. Tu clave {data.key}.</p>}
         <form className="flex flex-wrap gap-2" onSubmit={(event) => { event.preventDefault(); void send({ apiKey }, "Clave guardada: funciona."); }}>
           <input className="ui-field min-w-0 flex-1 basis-56" type="password" autoComplete="off" aria-label="Clave de Claude" placeholder={data.key ? "Pega otra para cambiarla" : "sk-ant-…"} value={apiKey} onChange={(event) => setApiKey(event.target.value)} />
           <button className="ui-button" disabled={busy || !apiKey.trim()}>Comprobar y guardar</button>
@@ -222,6 +235,7 @@ function AccountForm({ data, onSaved }: { data: AccountAi; onSaved: (data: Accou
       <section className="panel space-y-5 rounded-xl p-5">
         <h2 className="text-base font-medium">2. Lo que sabe de ti</h2>
         <p className="text-sm text-muted">Solo puede contar lo que escribas aquí. Si le preguntan otra cosa, dice que no lo sabe o te lo pasa.</p>
+        <p className="rounded-lg bg-accent/5 px-3 py-2 text-sm">Para que pueda hablar de precios, fechas o cosas gratis, escríbeselo en una frase completa, por ejemplo: «La mentoría del domingo es gratis.» Solo podrá decirlo así, con tus palabras.</p>
         {longText("about", "Quién eres y qué ofreces", "Soy… Enseño a… Tengo una comunidad gratis donde… Para empresas hacemos…")}
         {longText("faq", "Preguntas que te hacen y qué contestas", "¿Necesito saber programar? No, …\n¿Cuándo son las clases? …")}
         {longText("voice", "Cómo hablas", "De tú, cercano y directo. Frases cortas. Digo «dale caña».")}
@@ -234,7 +248,7 @@ function AccountForm({ data, onSaved }: { data: AccountAi; onSaved: (data: Accou
           <legend className="ui-label mb-2">Antes de enviar</legend>
           {([
             [false, "Me lo enseña y yo le doy a enviar", "Te avisa por Slack con cada respuesta. Lo mejor para empezar."],
-            [true, "Contesta sola", "Solo te pregunta si nota algo raro, como un precio que no le has contado."],
+            [true, "Contesta sola", "Solo te pregunta si habla de dinero, números o promesas con palabras que no son tuyas, o en otro idioma."],
           ] as const).map(([value, title, detail]) => (
             <label key={title} className={`flex min-h-11 cursor-pointer items-start gap-3 rounded-lg border px-4 py-3 text-sm ${settings.autoSend === value ? "border-accent bg-accent/5" : "border-border"}`}>
               <input type="radio" name="autoSend" className="mt-1 accent-[var(--ui-accent)]" checked={settings.autoSend === value} onChange={() => set({ autoSend: value })} />
@@ -251,11 +265,11 @@ function AccountForm({ data, onSaved }: { data: AccountAi; onSaved: (data: Accou
         <p className="ui-tabular text-sm text-muted">Hoy lleva gastados {dollars(data.spentCents)}. Si llega al máximo, deja de contestar y te pasa a la gente a ti.</p>
         <label className="flex flex-col gap-2">
           <span className="ui-label">Cómo se presenta en su primer mensaje</span>
-          <input className="ui-field" maxLength={200} value={settings.intro} onChange={(event) => set({ intro: event.target.value })} />
+          <textarea className="ui-field field-sizing-content" rows={2} maxLength={200} value={settings.intro} onChange={(event) => set({ intro: event.target.value.replace(/\n/g, " ") })} />
           <span className="text-xs text-muted">Tiene que decir que es una IA: en Europa es obligatorio avisarlo.</span>
         </label>
         <label className="flex flex-col gap-2">
-          <span className="ui-label">Modelo de Claude</span>
+          <span className="ui-label">Qué Claude usa</span>
           <select className="ui-field" value={settings.model} onChange={(event) => set({ model: event.target.value as ModelId })}>
             {MODEL_NAMES.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
           </select>

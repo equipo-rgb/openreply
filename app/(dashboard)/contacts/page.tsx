@@ -101,7 +101,7 @@ export default function ContactsPage() {
   return (
     <div className="space-y-6">
       <p className="max-w-2xl text-sm text-muted">
-        Todas las personas que te han pedido algo: qué recursos, cuántas veces y qué te han contado. Quién abre cada enlace se empezó a apuntar el 29 de diciembre de 2026, así que lo de antes no sale.
+        Todas las personas que te han pedido algo: qué recursos, cuántas veces y qué te han contado. Los enlaces que abre cada una se cuentan desde el 29 de diciembre de 2026.
       </p>
 
       <section aria-label="Buscar" className="panel space-y-4 rounded-xl p-5">
@@ -109,16 +109,22 @@ export default function ContactsPage() {
           <span className="ui-label">Buscar por usuario, nota o respuesta</span>
           <input className="ui-field" type="search" placeholder="@usuario" value={filters.q} onChange={(event) => filter({ q: event.target.value })} />
         </label>
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={`ui-button ${filters.waiting ? "ui-button-primary" : ""}`} aria-pressed={filters.waiting === "yes"} onClick={() => filter({ waiting: filters.waiting ? "" : "yes" })}>Te toca contestar</button>
+          <button type="button" className={`ui-button ${filters.min >= 2 ? "ui-button-primary" : ""}`} aria-pressed={filters.min >= 2} onClick={() => filter({ min: filters.min >= 2 ? 0 : 2 })}>Han pedido 2 o más recursos</button>
+        </div>
+        <details>
+        <summary className="min-h-11 cursor-pointer content-center text-sm font-medium">Más filtros</summary>
+        <div className="mt-3 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {select("Etiqueta", filters.tag, [["", "Cualquiera"], ...(results?.tags ?? []).map((name): [string, string] => [name, name])], (value) => filter({ tag: value }))}
           {select("Ha pedido", filters.campaign, [["", "Cualquier recurso"], ...(results?.campaigns ?? []).map(({ id, name }): [string, string] => [id, name])], (value) => filter({ campaign: value }))}
           {select("Cuántos recursos distintos", String(filters.min), [["0", "Da igual"], ["2", "2 o más"], ["3", "3 o más"], ["5", "5 o más"], ["10", "10 o más"]], (value) => filter({ min: Number(value) }))}
           {select("Ha abierto algún enlace", filters.opened, [["", "Da igual"], ["yes", "Sí"], ["no", "No, que se sepa"]], (value) => filter({ opened: value as ContactFilters["opened"] }))}
-          {select("Conversación", filters.waiting, [["", "Da igual"], ["yes", "Te toca contestar"]], (value) => filter({ waiting: value as ContactFilters["waiting"] }))}
           {select("Primero", filters.sort, [["recent", "Los más recientes"], ["most", "Los que más piden"]], (value) => filter({ sort: value as ContactFilters["sort"] }))}
           {(results?.accounts.length ?? 0) > 1 &&
             select("Cuenta", filters.account, [["", "Todas"], ...results!.accounts.map(({ id, name }): [string, string] => [id, `@${name}`])], (value) => filter({ account: value }))}
         </div>
+        </details>
       </section>
 
       {error && (
@@ -166,7 +172,7 @@ export default function ContactsPage() {
                     <span className="min-w-0 break-all text-base font-medium">{contact.name ? `@${contact.name}` : "Sin nombre visible"}</span>
                     {contact.waiting && <span className="rounded-full bg-warning/10 px-2.5 py-1 text-xs font-medium text-warning">Te toca contestar</span>}
                     {contact.tags.map((name) => <span key={name} className="rounded-full bg-accent/10 px-2.5 py-1 text-xs font-medium text-accent">{name}</span>)}
-                    <span className="ml-auto text-xs text-muted">{contact.lastAt && day(contact.lastAt)}{results.accounts.length > 1 && ` · @${contact.accountName}`}</span>
+                    <span className="text-xs text-muted sm:ml-auto">{contact.lastAt && day(contact.lastAt)}{results.accounts.length > 1 && ` · @${contact.accountName}`}</span>
                   </span>
                   <span className="ui-tabular block text-sm">
                     {[
@@ -176,7 +182,7 @@ export default function ContactsPage() {
                     ].filter(Boolean).join(" · ")}
                   </span>
                   {contact.resources.length > 0 && (
-                    <span className="line-clamp-2 block text-xs text-muted">{contact.resources.map((resource) => resource.name).join(", ")}</span>
+                    <span className="line-clamp-2 block text-xs text-muted">Pidió: {contact.resources.map((resource) => resource.name).join(", ")}</span>
                   )}
                 </Link>
               </li>

@@ -134,7 +134,7 @@ export default function FlowPreview({
           className="ui-field"
           aria-label="Escribe como si fueras la otra persona"
           aria-describedby={hint}
-          placeholder={waiting ? "Escribe algo" : thinking ? (started ? "Espera a la IA" : "Primero empieza la prueba") : "Ha terminado"}
+          placeholder={waiting ? "Escribe algo" : thinking ? (started ? "Espera a la IA" : "Primero empieza la prueba") : "Fin. Pulsa Reiniciar"}
           value={text}
           disabled={!waiting}
           onChange={(event) => setText(event.target.value)}

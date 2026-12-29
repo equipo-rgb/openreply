@@ -140,7 +140,7 @@ describe("trying the AI out", () => {
   it("stops for a person, and can stay quiet", () => {
     expect(simulate(STEPS, ["x"], [says({ action: "person" })]).waiting).toBeNull();
     expect(simulate(STEPS, [], [says({ action: "silence", message: "" })]).waiting?.id).toBe("ia");
-    expect(simulate([{ ...box, next: null }], ["a", "b"], [says({}), says({})]).lines.at(-1)?.text).toContain("El bot se para");
+    expect(simulate([{ ...box, next: null }], ["a", "b"], [says({}), says({})]).lines.at(-1)?.text).toContain("te toca a ti");
   });
 });
 

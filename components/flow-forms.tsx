@@ -160,7 +160,7 @@ function MessageForm({ step, steps, onChange, onChoose }: StepFormProps<Exclude<
   return (
     <>
       {step.type === "handoff" && (
-        <p className="text-sm text-muted">El bot deja de escribir a esa persona y te llega un aviso a Slack para que sigas tú desde Instagram.</p>
+        <p className="text-sm text-muted">No se le escribe nada más solo. Te llega un aviso a Slack para que sigas tú desde Instagram.</p>
       )}
       <div className="flex flex-col gap-2">
         <label htmlFor={textId} className="ui-label">

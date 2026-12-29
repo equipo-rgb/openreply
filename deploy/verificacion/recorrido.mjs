@@ -384,6 +384,8 @@ async function inteligencia(e) {
     const r = await fetch(`${BASE}${p}`, { headers: { cookie: "authjs.session-token=sesion-de-prueba" }, redirect: "manual" });
     assert.equal(r.status, 200, p);
   }
+  // Nombres inventados, para que las capturas se entiendan.
+  await q(`update "FlowRun" set "contactName"=case "contactId" when 'persona_ia1' then 'laura.gestoria' when 'persona_ia4' then 'marcos.reformas' else 'persona.' || right("contactId",2) end`);
   const estado = JSON.parse(readFileSync(ESTADO, "utf8"));
   writeFileSync(ESTADO, JSON.stringify({ ...estado, ids: { ...estado.ids, conIa: flujo.id } }));
 }

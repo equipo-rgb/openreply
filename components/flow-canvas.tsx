@@ -335,7 +335,7 @@ function NextMenu({
       {(!full || steps.some((other) => other.type === "handoff")) && (
         <button type="button" className={item} onClick={() => onPick({ do: "handoff", at: menu.at })}>
           <span aria-hidden="true">🙋</span>
-          <span>Te toca a ti<span className="block text-xs text-muted">El bot se para y te llega un aviso a Slack</span></span>
+          <span>Te toca a ti<span className="block text-xs text-muted">Te llega un aviso a Slack y sigues tú</span></span>
         </button>
       )}
       {target && (
@@ -431,7 +431,7 @@ function StepBox({ id, selected }: NodeProps) {
             </div>
           ))}
         </div>
-        {step.type === "handoff" && <p className="mt-2 text-xs text-muted">El bot se para y te llega un aviso a Slack.</p>}
+        {step.type === "handoff" && <p className="mt-2 text-xs text-muted">Te llega un aviso a Slack y sigues tú.</p>}
         {step.tag && <p className="mt-2 truncate text-xs text-muted">Pone la etiqueta <strong className="font-medium text-foreground">{step.tag}</strong></p>}
         {buttons.length < maxButtons(step) && (
           <button type="button" className={`nodrag mt-2 min-h-9 w-full rounded-lg border border-dashed text-xs hover:bg-surface-hover ${origin === `${id}:add` ? "border-accent text-accent" : "border-[var(--ui-faint)]"}`} onClick={(event) => { event.stopPropagation(); open(id, "add", event.currentTarget); }}>
