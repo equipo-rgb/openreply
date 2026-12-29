@@ -8,7 +8,7 @@ import { NoAnswer, think, type Decision } from "@/lib/ai/think";
 import { normalize, openingLine, type FlowStep } from "@/lib/flows/definition";
 import { createFlowSchema, firstProblem } from "@/lib/flows/store";
 import { asConversation, simulate, type PreviewLine } from "@/lib/flows/simulate";
-import { findAccount, PlanProblem, type ExamCase, type Plan } from "./plan";
+import { findAccount, pointToForms, PlanProblem, type ExamCase, type Plan } from "./plan";
 
 export interface Result {
   name: string;
@@ -74,7 +74,8 @@ export async function takeExam(plan: Plan): Promise<{ results: Result[]; costMic
   const connection = connectionOf(account.aiSettings);
   if (!connection) throw new PlanProblem(`La IA de @${account.username} todavía no está conectada con Claude`);
   const settings = { ...defaults(account.username), ...account.aiSettings, ...plan.ai };
-  const conversations = plan.conversations.map(({ campaigns, ...conversation }) => {
+  // Any address will do: an exam opens nothing.
+  const conversations = pointToForms(plan.conversations, () => "https://ejemplo.test/f/examen").map(({ campaigns, ...conversation }) => {
     const parsed = createFlowSchema.safeParse({ keywords: [], wholeWordMatch: true, ...conversation, ...(campaigns && { campaignIds: campaigns.map((name) => name.slice(0, 40)) }), instagramAccountId: account.id });
     if (!parsed.success) throw new PlanProblem(`«${conversation.name}»: ${firstProblem(parsed.error)}`);
     return parsed.data;

@@ -247,6 +247,9 @@ export async function askClaude<T extends z.ZodType>({
   system,
   content,
   shape,
+  effort = "low",
+  maxTokens = 4000,
+  timeoutMs,
   onCost,
 }: {
   connection: Connection;
@@ -254,19 +257,26 @@ export async function askClaude<T extends z.ZodType>({
   system: Anthropic.TextBlockParam[];
   content: string;
   shape: T;
+  effort?: "low" | "medium" | "high";
+  maxTokens?: number;
+  /** For long answers. The usual minute is plenty for a chat. */
+  timeoutMs?: number;
   /** Called as soon as it is known, also when the answer turns out unusable. */
   onCost: (costMicros: number) => Promise<void>;
 }): Promise<z.infer<T>> {
   const model = (wanted in MODELS ? wanted : "claude-sonnet-5-6") as ModelId;
   let response: Anthropic.Message;
   try {
-    response = await claudeFor(connection).messages.create({
-      model,
-      max_tokens: 4000,
-      output_config: { effort: "low", format: zodOutputFormat(shape) },
-      system,
-      messages: [{ role: "user", content }],
-    });
+    response = await claudeFor(connection).messages.create(
+      {
+        model,
+        max_tokens: maxTokens,
+        output_config: { effort, format: zodOutputFormat(shape) },
+        system,
+        messages: [{ role: "user", content }],
+      },
+      timeoutMs ? { timeout: timeoutMs, maxRetries: 1 } : undefined
+    );
   } catch (error) {
     if (isNotAllowed(error)) throw new NoAnswer("Claude ya no deja entrar a OpenReply. Vuelve a conectarlo en la página IA", true);
     // Also what comes back when the account has run out of credit.

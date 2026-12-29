@@ -7,6 +7,7 @@ import { readSaid } from "@/lib/flows/ai-queue";
 import { findStep, parseSteps, type FlowTrigger } from "@/lib/flows/definition";
 import { saidByThem, whatTheyTold } from "@/lib/flows/known";
 import { readAnswers, WINDOW_MS, type FlowAnswer } from "@/lib/flows/run";
+import { formMoments } from "@/lib/forms/person";
 import { recipientTokens } from "@/lib/tracking/server";
 import { readNotes, tellApart } from "@/lib/voice/notes";
 import type { Contact } from "./filter";
@@ -226,6 +227,7 @@ export async function readHistory(accountId: string, personId: string): Promise<
     }),
   ]);
   const moments: Moment[] = [
+    ...(await formMoments(accountId, personId)),
     // Listed once here, whatever was done with each.
     ...[...notes.values()].map((note): Moment => ({ at: note.at.toISOString(), kind: "said", text: note.heard ? note.text : "🎤 Audio que no se ha podido pasar a texto. Escúchalo en Instagram" })),
     ...logs.map((log): Moment => ({

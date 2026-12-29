@@ -4,6 +4,7 @@ import { tagSchema } from "@/lib/contacts/filter";
 import { LEVELS } from "@/lib/contacts/interest";
 import { listContacts, readHistory, savePerson } from "@/lib/contacts/store";
 import { knownTags } from "@/lib/flows/tags";
+import { formsOf } from "@/lib/forms/person";
 import { firstProblem } from "@/lib/flows/store";
 import { canManageWorkspace, getCurrentWorkspaceContext } from "@/lib/workspace-access";
 
@@ -23,11 +24,12 @@ export async function GET(_request: NextRequest, params: Params) {
   if (!context) return fail("Unauthorized", 401);
   const contact = await find(context.workspaceId, params);
   if (!contact) return fail("No hay nadie con esos datos", 404);
-  const [history, tags] = await Promise.all([
+  const [history, tags, forms] = await Promise.all([
     readHistory(contact.accountId, contact.id),
     knownTags(contact.accountId),
+    formsOf(contact.accountId, contact.id),
   ]);
-  return NextResponse.json({ success: true, data: { contact, history, tags } });
+  return NextResponse.json({ success: true, data: { contact, history, tags, forms } });
 }
 
 const saveSchema = z.object({

@@ -22,6 +22,7 @@ const state = vi.hoisted(() => {
   return {
     db: undefined as unknown as import("../app/generated/prisma/client").PrismaClient,
     jobs: [] as Array<{ turnId: string; delay: number; resendId?: string }>,
+    plans: [] as string[],
     redis: new Map<string, string>(),
   };
 });
@@ -39,6 +40,9 @@ vi.mock("@/lib/queue/client", () => ({
   getDMQueue: () => ({
     add: async (_name: string, data: { turnId: string }, options: { delay: number }) => state.jobs.push({ ...data, delay: options.delay }),
   }),
+  PLAN_ATTEMPTS: 3,
+  PLAN_QUEUE: "lead-plans",
+  getPlanQueue: () => ({ add: async (_name: string, data: { responseId: string }) => state.plans.push(data.responseId) }),
   getRedisConnection: () => ({
     set: async (key: string, value: string) => state.redis.set(key, value),
     exists: async (key: string) => (state.redis.has(key) ? 1 : 0),
@@ -65,6 +69,12 @@ import { readResults } from "../lib/flows/results";
 import { parseSteps } from "../lib/flows/definition";
 import { handleFlowMessage, readAnswers, sweepFlows } from "../lib/flows/run";
 import { knownTags } from "../lib/flows/tags";
+import { takeNotice } from "../lib/forms/calendar";
+import { changeForm, listForms } from "../lib/forms/panel";
+import { formsOf } from "../lib/forms/person";
+import { sign } from "../lib/forms/share";
+import { formAddress, handleLeadPlan, noteRead, openForm, readLead, retryLead, saveLead, sendLead, sweepLeads } from "../lib/forms/store";
+import { encryptToken } from "../lib/meta/oauth";
 import { RateLimitError } from "../lib/meta/client";
 import { openResend, settleResend, sweepResends } from "../lib/flows/resend";
 import { mount, PlanProblem, readPlan } from "../lib/setup/plan";
@@ -80,6 +90,32 @@ const STEPS = [
   { id: "curso", type: "message", text: "Aquí lo tienes", links: [{ title: "Ver", url: "https://ejemplo.test" }], next: null, tag: "Quiere aprender" },
   { id: "yo", type: "handoff", text: "Te leo" },
 ];
+
+const FORM = {
+  title: "Tu plan",
+  questions: [
+    { id: "negocio", type: "text", title: "¿A qué te dedicas?", name: "Qué hace", known: ["A qué se dedica"] },
+    { id: "tarea", type: "long", title: "¿Qué te quita tiempo?", name: "Tarea" },
+    { id: "horas", type: "one", title: "¿Cuántas horas?", name: "Horas", options: [{ label: "De 5 a 10", hours: [5, 10] }, { label: "No lo sé" }] },
+    { id: "cuando", type: "one", title: "¿Para cuándo?", name: "Cuándo", options: [{ label: "Cuanto antes" }, { label: "Solo miro" }] },
+    { id: "nombre", type: "name", title: "Tu nombre", name: "Nombre" },
+    { id: "correo", type: "email", title: "Tu correo", name: "Correo" },
+  ],
+  fit: [{ question: "cuando", answers: ["Cuanto antes"] }],
+  accept: { text: "Acepto que lo guardes.", url: "https://ejemplo.test/privacidad" },
+  calendar: { title: "¿Lo vemos?", url: "https://cal.com/prueba/llamada" },
+  otherwise: { title: "Hazlo tú", button: "Ver", url: "https://ejemplo.test/curso" },
+  nudge: "Lo has podido mirar?",
+};
+const PLAN = {
+  title: "Que nadie espere para tener cita",
+  summary: "Contestáis a mano.",
+  first: { task: "Contestar las citas", why: "Es lo que más pesa.", now: "Uno a uno.", then: "La IA prepara la respuesta." },
+  steps: ["Esta semana", "Este mes", "En tres meses"].map((when) => ({ when, title: "Un paso", what: "Haz esto.", done: "Se nota." })),
+  today: { title: "Prepara diez respuestas", how: "Pégalo en ChatGPT.", prompt: "Eres la recepción de una clínica [nombre]." },
+  avoid: [{ mistake: "Pegar datos de pacientes.", instead: "Quita los nombres." }],
+  decide: ["¿Quién revisa las respuestas?"],
+};
 
 interface Answer {
   status?: number;
@@ -97,6 +133,9 @@ let answers: Answer[] = [];
 let asked: Array<{ model: string; system: Array<{ text: string }>; messages: Array<{ content: string }> }> = [];
 let whileThinking: (() => Promise<unknown>) | null = null;
 let server: Server;
+/** What the CRM has been told, and what it answers. */
+let crm: Array<{ body: string; signature: string | undefined }> = [];
+let crmStatus = 200;
 
 let person = "";
 let count = 0;
@@ -125,6 +164,11 @@ describe.skipIf(!DATABASE_URL)("the AI in a conversation, on a real Postgres", (
         if (request.url === "/v1/oauth/token") {
           response.writeHead(200, { "content-type": "application/json" });
           return response.end(JSON.stringify({ access_token: "pase", token_type: "Bearer", expires_in: 600 }));
+        }
+        if (request.url === "/crm") {
+          crm.push({ body, signature: request.headers["x-openreply-signature"] as string | undefined });
+          response.writeHead(crmStatus);
+          return response.end();
         }
         asked.push(JSON.parse(body));
         const { status = 200, stop = "end_turn", ...answer } = answers.shift() ?? { action: "reply", message: "¿Qué te gustaría hacer?" };
@@ -171,6 +215,9 @@ describe.skipIf(!DATABASE_URL)("the AI in a conversation, on a real Postgres", (
     asked = [];
     whileThinking = null;
     state.jobs = [];
+    state.plans = [];
+    crm = [];
+    crmStatus = 200;
     state.redis.clear();
     for (const mock of [send.text, send.links]) mock.mockReset().mockImplementation(async () => ({ message_id: `m_${++count}` }));
     send.slack.mockReset().mockResolvedValue({ enviado: true });
@@ -675,6 +722,233 @@ describe.skipIf(!DATABASE_URL)("the AI in a conversation, on a real Postgres", (
       await backdate(4, noon);
       await state.db.flow.update({ where: { id: "f1" }, data: { isActive: false } });
       expect(await sweepNudges(noon)).toBe(0);
+    });
+  });
+
+  describe("a form that ends in a plan", () => {
+    const FILLED = { negocio: "Una clínica dental", tarea: "Contestar WhatsApp", horas: "De 5 a 10", cuando: "Cuanto antes", nombre: "Laura Gil", correo: "Laura@ejemplo.test" };
+    const YES = { accepted: true, marketing: false };
+    const base = () => `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const mine = () => state.db.leadResponse.findFirstOrThrow({ where: { contactId: person } });
+    const tokenOf = (address: string | null) => address!.split("/").at(-1)!;
+    async function open() {
+      return tokenOf(await openForm("form1", "a1", person));
+    }
+    /** Everything up to having the plan on their screen. */
+    async function finish(filled: object = FILLED) {
+      const token = await open();
+      expect(await sendLead(token, filled, YES)).toEqual({ ok: true });
+      answers.push(PLAN as Answer);
+      await handleLeadPlan({ responseId: (await mine()).id, lastAttempt: false });
+      return token;
+    }
+    const notice = async (triggerEvent: string, payload: object) => {
+      const body = JSON.stringify({ triggerEvent, createdAt: new Date().toISOString(), payload });
+      return takeNotice("form1", body, sign(body, "secreto"));
+    };
+    beforeEach(async () => {
+      await state.db.leadForm.deleteMany({});
+      await state.db.leadForm.create({
+        data: { id: "form1", instagramAccountId: "a1", name: "Tu plan", isActive: true, content: FORM, playbook: "Primero ordenar", calendarSecret: encryptToken("secreto") },
+      });
+    });
+    afterAll(() => state.db.leadForm.deleteMany({}));
+
+    it("goes from the button in a conversation to the plan, once and without saying who it is", async () => {
+      const steps = [{ id: "p", type: "question", text: "Te lo preparo?", saveAs: "Plan", options: [{ title: "Hacer mi plan", next: null, url: formAddress("form1") }], next: null }];
+      await state.db.flow.update({ where: { id: "f1" }, data: { steps } });
+      await write("empezar");
+      const link = await state.db.flowLink.findFirstOrThrow({ where: { contactId: person } });
+      const [one, two] = await Promise.all([openLink(link.id, "Safari"), openLink(link.id, "Safari")]);
+      expect(one).toBe(two);
+      const token = tokenOf(one);
+      expect((await readLead(token))!).toMatchObject({ status: "OPEN", begun: false, trial: false, plan: null, next: null });
+      expect(JSON.stringify(await readLead(token))).not.toMatch(/encaja|cal\.com|Primero ordenar/);
+
+      expect(await saveLead(token, { negocio: "Una clínica" })).toEqual({ ok: true });
+      expect((await readLead(token))!).toMatchObject({ begun: true, answers: { negocio: "Una clínica" } });
+      expect(await sendLead(token, { negocio: "Una clínica" }, YES)).toMatchObject({ ok: false, question: "tarea" });
+      expect(await sendLead(token, FILLED, { accepted: false, marketing: false })).toMatchObject({ ok: false });
+      await Promise.all([1, 2, 3].map(() => sendLead(token, FILLED, { accepted: true, marketing: true })));
+      const { id } = await mine();
+      expect(state.plans).toEqual([id]);
+      // The form does not ask for that second permission, so nobody can have given it.
+      expect(await mine()).toMatchObject({ status: "WRITING", fits: true, marketing: false });
+      expect(await saveLead(token, { negocio: "Otra" })).toMatchObject({ ok: false });
+
+      answers = [PLAN as Answer, PLAN as Answer];
+      await Promise.all([1, 2].map(() => handleLeadPlan({ responseId: id, lastAttempt: false })));
+      expect(asked).toHaveLength(1);
+      expect(asked[0].messages[0].content).toContain("Qué hace: Una clínica dental");
+      expect(JSON.stringify(asked[0])).not.toMatch(/Laura|ejemplo\.test/i);
+      expect(asked[0].system[0].text).toContain("Primero ordenar");
+
+      const page = (await readLead(token))!;
+      expect(page).toMatchObject({ status: "READY", name: "Laura", hours: [20, 40], plan: { title: PLAN.title }, next: { kind: "calendar", bookedFor: null } });
+      expect(new URL((page.next as { url: string }).url).searchParams.get("metadata[ref]")).toBe(id);
+      const contact = await state.db.flowContact.findFirstOrThrow({ where: { contactId: person } });
+      expect(contact).toMatchObject({ tags: ["Tiene su plan"], aiInterest: "HIGH" });
+      expect((await formsOf("a1", person))[0]).toMatchObject({ name: "Tu plan", fits: true, title: PLAN.title });
+      expect((await readHistory("a1", person)).map(({ text }) => text)).toContain("Terminó «Tu plan»");
+      expect((await listForms("w1"))[0]).toMatchObject({ counts: { opened: 1, finished: 1, fit: 1, booked: 0 }, lines: [{ name: "Laura Gil" }] });
+    });
+
+    it("brings what they told in the conversation, and starts from today's form", async () => {
+      await write("empezar");
+      answers = [{ action: "exit", exit: 1, learned: [{ name: "a que se dedica", value: "clínica dental" }] }];
+      await due();
+      const token = await open();
+      expect((await readLead(token))!).toMatchObject({ answers: { negocio: "clínica dental" }, brought: ["negocio"] });
+      await state.db.leadForm.update({ where: { id: "form1" }, data: { content: { ...FORM, title: "Otro título" } } });
+      expect(await open()).toBe(token);
+      expect((await readLead(token))!.content.title).toBe("Otro título");
+    });
+
+    it("shows the calendar only to those who fit, and closes when it is off", async () => {
+      expect((await readLead(await finish({ ...FILLED, cuando: "Solo miro" })))!.next).toMatchObject({ kind: "link", button: "Ver" });
+      person = `persona_${++count}`;
+      const token = await open();
+      await state.db.leadForm.update({ where: { id: "form1" }, data: { isActive: false } });
+      expect((await readLead(token))!.status).toBe("CLOSED");
+      expect(await sendLead(token, FILLED, YES)).toMatchObject({ gone: true });
+      // The owner can still try it, and that is nobody's contact.
+      const trial = tokenOf(await openForm("form1", "a1", null));
+      expect(await sendLead(trial, FILLED, YES)).toEqual({ ok: true });
+      answers = [PLAN as Answer];
+      await handleLeadPlan({ responseId: state.plans.at(-1)!, lastAttempt: false });
+      expect((await readLead(trial))!).toMatchObject({ status: "READY", trial: true });
+      expect((await listForms("w1"))[0].counts).toMatchObject({ opened: 2, finished: 1 });
+      expect(await readLead("x".repeat(32))).toBeNull();
+    });
+
+    it("writes a bad plan again, and says so when it never comes out", async () => {
+      const token = await open();
+      await sendLead(token, FILLED, YES);
+      const { id } = await mine();
+      answers = [{ ...PLAN, summary: "Te costará 300 €" } as Answer, PLAN as Answer];
+      await handleLeadPlan({ responseId: id, lastAttempt: false });
+      expect(asked[1].messages[0].content).toContain("«300 €»");
+      expect((await mine()).status).toBe("READY");
+
+      person = `persona_${++count}`;
+      await sendLead(await open(), FILLED, YES);
+      const other = (await mine()).id;
+      for (let turn = 0; turn < 4; turn += 1) {
+        answers = [{ stop: "max_tokens" }];
+        await handleLeadPlan({ responseId: other, lastAttempt: true });
+      }
+      expect(await mine()).toMatchObject({ status: "FAILED", problem: "La IA no ha sabido contestar" });
+      expect(send.slack).toHaveBeenCalledOnce();
+      expect(send.slack.mock.calls[0][0]).toContain("no ha salido");
+      expect(await retryLead(other, "otra")).toBe(false);
+      expect(await retryLead(other, "a1")).toBe(true);
+      answers = [PLAN as Answer];
+      await handleLeadPlan({ responseId: other, lastAttempt: true });
+      expect((await mine()).status).toBe("READY");
+    });
+
+    it("waits when there is no budget left, and picks up what was left halfway", async () => {
+      await tune({ dailyBudgetCents: 1 });
+      await state.db.aiUsage.create({ data: { instagramAccountId: "a1", day: new Date().toISOString().slice(0, 10), calls: 1, costMicros: 20_000 } });
+      await sendLead(await open(), FILLED, YES);
+      const { id } = await mine();
+      await handleLeadPlan({ responseId: id, lastAttempt: true });
+      expect(await mine()).toMatchObject({ status: "WRITING", tries: 0, problem: "Se ha llegado al gasto máximo de hoy" });
+      expect(asked).toHaveLength(0);
+      state.plans = [];
+      await sweepLeads();
+      expect(state.plans).toEqual([]);
+      await state.db.$executeRaw`UPDATE "LeadResponse" SET "updatedAt" = now() - interval '1 hour' WHERE id = ${id}`;
+      await sweepLeads();
+      expect(state.plans).toEqual([id]);
+    });
+
+    it("tells the CRM once per change, signed, and again when it was not listening", async () => {
+      await state.db.leadForm.update({ where: { id: "form1" }, data: { webhookUrl: `${base()}/crm`, webhookSecret: encryptToken("llave") } });
+      crmStatus = 500;
+      const token = await finish();
+      expect(crm).toHaveLength(1);
+      crmStatus = 200;
+      await state.db.leadResponse.updateMany({ where: { token }, data: { readyAt: new Date(Date.now() - 120_000) } });
+      await sweepLeads();
+      await sweepLeads();
+      expect(crm).toHaveLength(2);
+      expect(crm[1].signature).toBe(sign(crm[1].body, "llave"));
+      expect(JSON.parse(crm[1].body)).toMatchObject({ evento: "plan", nombre: "Laura Gil", correo: "Laura@ejemplo.test", encaja: true, llamada: null, permiso: { texto: expect.stringContaining("Acepto") } });
+      await notice("BOOKING_CREATED", { uid: "u", startTime: "2030-01-08T10:00:00Z", metadata: { ref: (await mine()).id } });
+      expect(JSON.parse(crm[2].body)).toMatchObject({ evento: "llamada", llamada: "2030-01-08T10:00:00.000Z" });
+    });
+
+    it("writes down the call they book, move and cancel, and tells the team", async () => {
+      const token = await finish();
+      const { id } = await mine();
+      const at = (startTime: string, more: object = {}) => ({ uid: "u1", startTime, ...more });
+      const body = "{}";
+      expect(await takeNotice("form1", body, sign(body, "otro"))).toBe(false);
+      expect(await notice("PING", {})).toBe(true);
+      await notice("BOOKING_CREATED", at("2030-01-08T10:00:00Z", { responses: { ref: { value: id } } }));
+      await notice("BOOKING_CREATED", at("2030-01-08T10:00:00Z", { responses: { ref: { value: id } } }));
+      expect(send.slack).toHaveBeenCalledOnce();
+      expect(send.slack.mock.calls[0][0]).toMatch(/Laura Gil.*martes, 8 de enero/);
+      expect((await readLead(token))!.next).toMatchObject({ bookedFor: "2030-01-08T10:00:00.000Z" });
+      expect((await state.db.flowContact.findFirstOrThrow({ where: { contactId: person } })).tags).toContain("Llamada reservada");
+      // Moved: another booking that remembers the old one, which is also cancelled.
+      await notice("BOOKING_RESCHEDULED", { uid: "u2", rescheduleUid: "u1", startTime: "2030-01-09T10:00:00Z" });
+      await notice("BOOKING_CANCELLED", at("2030-01-08T10:00:00Z"));
+      expect((await mine()).bookedFor?.toISOString()).toBe("2030-01-09T10:00:00.000Z");
+      await notice("BOOKING_CANCELLED", { uid: "u2", startTime: "2030-01-09T10:00:00Z" });
+      expect(await mine()).toMatchObject({ bookedFor: null, cancelledAt: expect.any(Date) });
+      expect(send.slack.mock.calls.map(([text]) => /reservado|cambiado|anulado/.exec(text)?.[0])).toEqual(["reservado", "cambiado", "anulado"]);
+      // Without any reference, by the email they gave.
+      await notice("BOOKING_CREATED", { uid: "u3", startTime: "2030-01-10T10:00:00Z", attendees: [{ email: "LAURA@ejemplo.test" }] });
+      expect((await mine()).bookingId).toBe("u3");
+    });
+
+    it("reminds of the form until it is finished, and of the call only to those who fit and read it", async () => {
+      const noon = Date.parse(`${new Date().toISOString().slice(0, 10)}T11:00:00Z`);
+      const steps = [{ id: "p", type: "question", text: "Te lo preparo?", saveAs: "Plan", nudge: { after: 180, text: "Lo dejaste a medias" }, options: [{ title: "Hacer mi plan", next: null, url: formAddress("form1") }], next: null }];
+      await state.db.flowRun.updateMany({ data: { status: "DONE" } });
+      await state.db.flow.update({ where: { id: "f1" }, data: { steps } });
+      const start = async () => {
+        person = `persona_${++count}`;
+        await write("empezar");
+        await backdate(4, noon);
+      };
+      await start();
+      expect(await sweepNudges(noon)).toBe(1);
+      expect(sent().at(-1)).toBe("Lo dejaste a medias");
+      await start();
+      const token = await finish();
+      expect(await sweepNudges(noon)).toBe(0);
+      await noteRead(token);
+      expect(await sweepNudges(noon)).toBe(0);
+      await state.db.leadResponse.updateMany({ where: { token }, data: { readAt: new Date(noon - 4 * 3_600_000) } });
+      expect(await sweepNudges(noon)).toBe(1);
+      expect(sent().at(-1)).toBe("Lo has podido mirar?");
+      await start();
+      const booked = await finish();
+      await state.db.leadResponse.updateMany({ where: { token: booked }, data: { readAt: new Date(noon - 4 * 3_600_000), bookedFor: new Date() } });
+      expect(await sweepNudges(noon)).toBe(0);
+    });
+
+    it("is set up from a file, switched off, and its buttons lead to it", async () => {
+      await state.db.leadForm.deleteMany({});
+      const steps = [{ id: "p", type: "question", text: "Te lo preparo?", saveAs: "Plan", options: [{ title: "Hacer mi plan", next: null, url: "formulario:Mi plan" }], next: null }];
+      const file = (form: object = {}) => readPlan(JSON.stringify({ account: "cuentaprueba", forms: [{ name: "Mi plan", content: { ...FORM, calendar: { ...FORM.calendar, url: "" } }, ...form }], conversations: [{ name: "Con plan", trigger: "KEYWORD", keywords: ["PLAN"], steps }] }));
+      const save = { write: true, live: false };
+      expect((await mount(file(), { write: false, live: false })).join("\n")).toContain("«Mi plan»: nuevo, con 6 preguntas. Queda apagado");
+      expect(await state.db.leadForm.count()).toBe(0);
+      await mount(file(), save);
+      const form = await state.db.leadForm.findFirstOrThrow();
+      expect(form).toMatchObject({ isActive: false, effort: "high", model: "claude-sonnet-5-6" });
+      expect(JSON.stringify((await state.db.flow.findFirstOrThrow({ where: { name: "Con plan" } })).steps)).toContain(formAddress(form.id));
+      expect(await changeForm(form, { calendarUrl: "https://cal.com/otra/llamada", isActive: true })).toEqual({ secret: null });
+      expect((await mount(file(), save)).join("\n")).toContain("«Mi plan»: sin cambios");
+      expect((await listForms("w1"))[0]).toMatchObject({ calendarUrl: "https://cal.com/otra/llamada", isActive: true });
+      await expect(mount(file({ playbook: "Otro" }), save)).rejects.toThrow(/está encendido/);
+      await state.db.aiSettings.deleteMany({});
+      expect(await changeForm(form, { isActive: true })).toMatchObject({ error: expect.stringContaining("conectar la IA") });
+      await state.db.flow.deleteMany({ where: { name: "Con plan" } });
     });
   });
 

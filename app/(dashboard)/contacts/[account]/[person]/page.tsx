@@ -8,6 +8,7 @@ import InterestBadge from "@/components/interest-badge";
 import type { Contact } from "@/lib/contacts/filter";
 import { LEVEL_NAMES, LEVELS, type Interest } from "@/lib/contacts/interest";
 import type { Moment } from "@/lib/contacts/store";
+import type { PersonForm } from "@/lib/forms/person";
 
 /** A chat: what they write on one side, what they get on the other. */
 const LOOK: Record<Moment["kind"], string> = {
@@ -24,7 +25,7 @@ const day = (iso: string) => new Date(iso).toLocaleDateString("es-ES", { day: "n
 export default function ContactPage() {
   const { account, person } = useParams<{ account: string; person: string }>();
   const url = `/api/contacts/${account}/${person}`;
-  const [data, setData] = useState<{ contact: Contact; history: Moment[]; tags: string[] } | null>(null);
+  const [data, setData] = useState<{ contact: Contact; history: Moment[]; tags: string[]; forms: PersonForm[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [tag, setTag] = useState("");
@@ -73,7 +74,7 @@ export default function ContactPage() {
   const alert = error && <p role="alert" className="rounded-xl border border-error/30 bg-error/10 p-4 text-sm">{error}</p>;
   if (!data) return <div className="space-y-4">{back}{alert || <div className="panel h-64 rounded-xl" aria-label="Cargando" />}</div>;
 
-  const { contact, history, tags } = data;
+  const { contact, history, tags, forms } = data;
   const others = tags.filter((name) => !contact.tags.includes(name));
   const add = (name: string) => {
     const clean = name.trim();
@@ -113,6 +114,24 @@ export default function ContactPage() {
         </section>
 
         <div className="space-y-4">
+          {forms.map((form) => (
+            <section key={form.id} className="panel space-y-3 rounded-xl p-5">
+              <h3 className="text-base font-medium">{form.name}</h3>
+              <p className="text-sm text-muted">
+                {form.bookedFor
+                  ? `Llamada reservada para el ${new Date(form.bookedFor).toLocaleString("es-ES", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}.`
+                  : form.sentAt
+                    ? `Lo terminó el ${day(form.sentAt)}.${form.fits ? " Encaja y no ha reservado llamada." : " No encaja para una llamada."}`
+                    : "Lo empezó y no lo ha terminado."}
+              </p>
+              {form.title && <a className="ui-button w-full" href={form.plan} target="_blank" rel="noreferrer">Ver su plan</a>}
+              <dl className="space-y-2 text-sm">
+                {form.answers.map((answer) => (
+                  <div key={answer.name} className="break-words"><dt className="text-xs text-muted">{answer.name}</dt><dd className="whitespace-pre-wrap">{answer.value}</dd></div>
+                ))}
+              </dl>
+            </section>
+          ))}
           <section className="panel space-y-3 rounded-xl p-5">
             <h3 className="text-base font-medium">Cuánto interés tiene</h3>
             <p className="text-sm text-muted">{contact.interest.from === "ai" && "Según la IA: "}{contact.interest.why}</p>

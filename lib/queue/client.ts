@@ -182,3 +182,29 @@ export function getVoiceQueue(): Queue<VoiceJob> {
   });
   return voiceQueue;
 }
+
+// ─── Plans ──────────────────────────────────────────────────────────────────────
+
+/** Its own queue: writing a plan takes minutes, and no message waits for one. */
+export const PLAN_QUEUE = "lead-plans";
+export const PLAN_ATTEMPTS = 3;
+
+/** The plan of someone who has finished a form (lib/forms/store.ts). */
+export interface PlanJob {
+  responseId: string;
+}
+
+let planQueue: Queue<PlanJob> | null = null;
+
+export function getPlanQueue(): Queue<PlanJob> {
+  planQueue ??= new Queue<PlanJob>(PLAN_QUEUE, {
+    connection: getRedisConnection(),
+    defaultJobOptions: {
+      removeOnComplete: true,
+      removeOnFail: true,
+      attempts: PLAN_ATTEMPTS,
+      backoff: { type: "exponential", delay: 15_000 },
+    },
+  });
+  return planQueue;
+}

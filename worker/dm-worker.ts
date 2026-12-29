@@ -7,12 +7,15 @@ import { sweepAiTurns } from "@/lib/flows/ai-turns";
 import { sweepNudges } from "@/lib/flows/nudge";
 import { sweepResends } from "@/lib/flows/resend";
 import { sweepFlows } from "@/lib/flows/run";
+import { sweepLeads } from "@/lib/forms/store";
+import { createPlanWorker } from "@/lib/forms/worker";
 import { createVoiceWorker } from "@/lib/voice/worker";
 import os from "node:os";
 
 noteAutomaticTexts();
 const worker = createDMWorker();
 const voiceWorker = createVoiceWorker();
+const planWorker = createPlanWorker();
 const startedAt = new Date().toISOString();
 const HEARTBEAT_INTERVAL_MS = 30_000;
 // Polling safety net for comments that webhooks miss. Runs in the worker because
@@ -55,6 +58,7 @@ async function poll() {
     await sweepAiTurns();
     await sweepResends();
     await sweepNudges();
+    await sweepLeads();
     if (welcomed > 0) console.log(`[DM Worker] New followers welcomed: ${welcomed}`);
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown error";
@@ -70,7 +74,7 @@ async function shutdown(signal: string) {
   console.log(`[DM Worker] ${signal} received, closing worker`);
   clearInterval(heartbeatTimer);
   clearInterval(pollTimer);
-  await Promise.all([worker.close(), voiceWorker.close(true)]);
+  await Promise.all([worker.close(), voiceWorker.close(true), planWorker.close(true)]);
   process.exit(0);
 }
 

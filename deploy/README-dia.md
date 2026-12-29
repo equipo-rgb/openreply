@@ -151,6 +151,28 @@ así que la versión anterior sigue funcionando sobre la misma base.
   también lo anterior a esta versión. Los clics por persona solo existen desde el 29 de
   diciembre de 2026: antes no se guardaba quién pulsaba.
 
+### Formularios que acaban en un plan
+
+Un formulario (`LeadForm`) hace 15 o 20 preguntas y, al terminarlo, Claude escribe un plan de acción
+para el negocio de esa persona. Se ve en la misma página. A quien encaja le sale debajo el calendario
+de Cal.com; a los demás, otro botón.
+
+- **Cómo se llega.** Un botón de una conversación con la dirección del formulario (`/f/<id>`). Al
+  abrirlo, `openLink` le da a cada persona su copia (`/plan/<token>`), con lo que ya contó por mensaje
+  puesto. Esa dirección es la llave: quien la tiene ve ese plan y ningún otro.
+- **Dónde está cada cosa.** `lib/forms/definition.ts` (preguntas y quién encaja), `plan.ts` (lo que se
+  le pide a Claude y lo que se revisa antes de enseñarlo), `store.ts` (guardar, enviar, escribir),
+  `calendar.ts` (avisos de Cal.com), `share.ts` (envío al CRM), `reminder.ts` (qué se recuerda).
+- **Los planes tienen su propia cola** (`lead-plans`, dentro del mismo worker): tardan un par de
+  minutos y ningún mensaje espera por ellos. Cuentan para el gasto diario de la IA y tienen además un
+  tope de planes al día. Si se llega, se escriben al día siguiente.
+- **Qué no sale de aquí.** El nombre, el correo y el teléfono no se le mandan a Claude. Al CRM solo va
+  quien termina y acepta, y solo si en la página Formularios hay una dirección puesta.
+- **Un plan no se enseña** si lleva enlaces, teléfonos, promesas o dinero que la persona no ha dicho.
+  Se reescribe una vez; si tampoco vale tras varios intentos, avisa por Slack y se puede volver a pedir.
+- **Cal.com.** El enlace y la clave de los avisos se ponen en la página Formularios. Los avisos llegan
+  firmados a `/api/forms/<id>/calendar`.
+
 ### Montar una cuenta desde un archivo
 
 `scripts/setter.ts` monta de una vez lo que sabe la IA y sus conversaciones, y la examina.

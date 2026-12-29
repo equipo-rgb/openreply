@@ -7,6 +7,7 @@
 import { randomBytes } from "node:crypto";
 import { prisma } from "@/lib/db/client";
 import { getBaseUrl } from "@/lib/env";
+import { formIn, openForm } from "@/lib/forms/store";
 
 interface Sent {
   id: string;
@@ -44,7 +45,7 @@ const ROBOT = /bot\b|crawl|spider|facebookexternalhit|facebookcatalog|meta-exter
 
 /** Where it leads, writing down that it was opened. Null when it is not ours. */
 export async function openLink(id: string, userAgent: string | null): Promise<string | null> {
-  const link = await prisma.flowLink.findUnique({ where: { id }, select: { url: true, openedAt: true } });
+  const link = await prisma.flowLink.findUnique({ where: { id }, select: { url: true, openedAt: true, instagramAccountId: true, contactId: true } });
   if (!link) return null;
   if (userAgent && !ROBOT.test(userAgent))
     try {
@@ -56,5 +57,7 @@ export async function openLink(id: string, userAgent: string | null): Promise<st
       // They came for the page, not to be counted.
       console.warn("[Flows] Could not count an opened link:", String(error));
     }
-  return link.url;
+  // A form is opened by each person as their own.
+  const form = formIn(link.url);
+  return (form && (await openForm(form, link.instagramAccountId, link.contactId))) || link.url;
 }

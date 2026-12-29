@@ -4,9 +4,12 @@
  *
  * Nothing is switched on from here. That is done on the screens, on purpose.
  */
+import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import type { Prisma } from "@/app/generated/prisma/client";
 import { LEVELS } from "@/lib/contacts/interest";
+import { contentSchema } from "@/lib/forms/definition";
+import { formAddress } from "@/lib/forms/store";
 import { prisma } from "@/lib/db/client";
 import { defaults, saveSettingsSchema, type AiSettingsInput } from "@/lib/ai/settings";
 import { audioIds, audioProblem } from "@/lib/flows/audios";
@@ -46,6 +49,19 @@ export const planSchema = z.strictObject({
         name: z.string().trim().min(1),
         /** By their name, as they are seen on the campaigns page. */
         campaigns: z.array(z.string()).optional(),
+      })
+    )
+    .default([]),
+  forms: z
+    .array(
+      z.strictObject({
+        name: z.string().trim().min(1).max(100),
+        content: contentSchema,
+        /** The owner's method, templates and examples, for whoever writes the plan. */
+        playbook: z.string().trim().max(200_000).default(""),
+        model: z.enum(["claude-haiku-5-5", "claude-sonnet-5-6", "claude-opus-5-6"]).default("claude-sonnet-5-6"),
+        effort: z.enum(["low", "medium", "high"]).default("high"),
+        plansPerDay: z.number().int().min(1).max(500).default(25),
       })
     )
     .default([]),
@@ -97,6 +113,21 @@ export function describeChanges(before: AiSettingsInput, after: AiSettingsInput)
 }
 
 type Content = Omit<z.infer<typeof createFlowSchema>, "instagramAccountId">;
+/** In a plan, a button leads to a form by its name: «formulario:Tu plan». */
+const BY_NAME = /^formulario:\s*(.+)$/;
+export function pointToForms<T>(value: T, addressOf: (name: string) => string | undefined): T {
+  if (typeof value === "string") {
+    const name = BY_NAME.exec(value)?.[1].trim();
+    if (!name) return value;
+    const address = addressOf(name);
+    if (!address) throw new PlanProblem(`No hay ningún formulario «${name}»`);
+    return address as T;
+  }
+  if (Array.isArray(value)) return value.map((one) => pointToForms(one, addressOf)) as T;
+  if (value !== null && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([name, one]) => [name, pointToForms(one, addressOf)])) as T;
+  return value;
+}
+
 const contentOf = (flow: Omit<Content, "steps"> & { steps: unknown }) =>
   JSON.stringify([flow.trigger, flow.keywords, flow.wholeWordMatch, flow.matchAll, flow.campaignIds, flow.startDelayMinutes, parseSteps(flow.steps)]);
 
@@ -129,12 +160,38 @@ export async function mount(plan: Plan, { write, live }: MountOptions): Promise<
       jobs.push(prisma.aiSettings.upsert({ where: { instagramAccountId: account.id }, create: { instagramAccountId: account.id, ...after }, update: after }));
   }
 
+  const forms = await prisma.leadForm.findMany({ where: { instagramAccountId: account.id } });
+  const ids = new Map(forms.map((form) => [form.name, form.id]));
+  if (new Set(plan.forms.map(({ name }) => name)).size !== plan.forms.length) throw new PlanProblem("Hay dos formularios con el mismo nombre en el plan");
+  for (const { name, ...form } of plan.forms) {
+    const current = forms.find((one) => one.name === name);
+    // The calendar is connected on the screens: a plan without one leaves it as it is.
+    const saved = contentSchema.safeParse(current?.content).data;
+    if (form.content.calendar && !form.content.calendar.url && saved?.calendar) form.content.calendar.url = saved.calendar.url;
+    const { content, ...rest } = form;
+    const same = current && JSON.stringify([saved, current.playbook, current.model, current.effort, current.plansPerDay]) === JSON.stringify([content, rest.playbook, rest.model, rest.effort, rest.plansPerDay]);
+    const data = { ...rest, content: content as unknown as Prisma.InputJsonValue };
+    const size = `${content.questions.length} preguntas`;
+    if (!current) {
+      const id = randomBytes(12).toString("hex");
+      ids.set(name, id);
+      report.push(`Formulario «${name}»: nuevo, con ${size}. Queda apagado`);
+      jobs.push(prisma.leadForm.create({ data: { ...data, id, name, instagramAccountId: account.id } }));
+    } else if (same) report.push(`Formulario «${name}»: sin cambios`);
+    else {
+      if (current.isActive && !live) throw new PlanProblem(`El formulario «${name}» está encendido. Para cambiarlo, añade --en-marcha`);
+      report.push(`Formulario «${name}»: cambia, con ${size}. Sigue ${current.isActive ? "encendido" : "apagado"}`);
+      jobs.push(prisma.leadForm.update({ where: { id: current.id }, data }));
+    }
+  }
+  const addressOf = (name: string) => (ids.has(name) ? formAddress(ids.get(name)!) : undefined);
+
   const names = plan.conversations.map((conversation) => conversation.name);
   if (new Set(names).size !== names.length) throw new PlanProblem("Hay dos conversaciones con el mismo nombre en el plan");
   const campaigns = plan.conversations.some((conversation) => conversation.campaigns)
     ? await prisma.automation.findMany({ where: { instagramAccountId: account.id }, select: { id: true, name: true } })
     : [];
-  for (const { campaigns: wanted, ...conversation } of plan.conversations) {
+  for (const { campaigns: wanted, ...conversation } of pointToForms(plan.conversations, addressOf)) {
     const campaignIds = wanted?.map((name) => {
       const found = campaigns.filter((campaign) => campaign.name === name || campaign.id === name);
       if (found.length !== 1) throw new PlanProblem(`«${conversation.name}»: ${found.length === 0 ? "no existe" : "hay más de una"} campaña «${name}»`);

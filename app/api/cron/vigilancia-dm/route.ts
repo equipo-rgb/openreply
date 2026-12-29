@@ -12,6 +12,7 @@ import {
 import { getRedisConnection } from "@/lib/queue/client";
 import { avisarASlack } from "@/lib/ops/slack";
 import { avisarConversacionesPendientes, avisarPropuestas, avisarReenvios, enviosFallidos } from "@/lib/vigilancia/conversaciones";
+import { avisarFormularios } from "@/lib/vigilancia/formularios";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -64,6 +65,7 @@ export async function GET(request: NextRequest) {
   await avisarConversacionesPendientes();
   await avisarPropuestas();
   await avisarReenvios();
+  await avisarFormularios();
 
   const haceMinutos = (minutos: number) => new Date(Date.now() - minutos * 60 * 1000);
   const parados = await prisma.dmLog.findMany({

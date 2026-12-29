@@ -17,6 +17,7 @@ const navItems = [
   { label: "Inbox", href: "/inbox" },
   { label: "Campaigns", href: "/campaigns" },
   { label: "Conversations", href: "/flows" },
+  { label: "Forms", href: "/forms" },
   { label: "Contacts", href: "/contacts" },
   { label: "AI", href: "/ai" },
   { label: "DM Logs", href: "/logs" },

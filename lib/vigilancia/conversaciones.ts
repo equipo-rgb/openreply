@@ -18,7 +18,7 @@ export interface ConversacionPendiente {
 // Lo que escribe la gente llega aquí tal cual. Slack lee `<!channel>` o
 // `<https://…|texto>` como órdenes, y un salto de línea podría fingir otra
 // persona de la lista. Se recorta antes de escapar para no partir un `&lt;`.
-function paraSlack(texto: string, maximo = 200) {
+export function paraSlack(texto: string, maximo = 200) {
   const limpio = texto.replace(/\s+/g, " ").trim();
   const corto = limpio.length > maximo ? `${limpio.slice(0, maximo)}…` : limpio;
   return corto.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
