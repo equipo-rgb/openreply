@@ -8,7 +8,7 @@ import FlowCanvas, { START } from "@/components/flow-canvas";
 import { StartForm, StepForm } from "@/components/flow-forms";
 import FlowPreview, { NEW_TRIAL, type Trial } from "@/components/flow-preview";
 import { findStep, reachableIds, type FlowStep, type FlowTrigger } from "@/lib/flows/definition";
-import { choose, describeStart, removeStep, startAt, stepName, type Choice, type Output } from "@/lib/flows/edit";
+import { choose, describeStart, missing, removeStep, startAt, stepName, type Choice, type Output } from "@/lib/flows/edit";
 import { simulate } from "@/lib/flows/simulate";
 
 export interface FlowDraft {
@@ -37,7 +37,7 @@ const STARTER: FlowDraft = {
     {
       id: "inicio",
       type: "question",
-      text: "¡Buenas, {username}! Gracias por escribirme. ¿En qué te puedo ayudar? Elige abajo o cuéntamelo por aquí.",
+      text: "Buenas {username}! Gracias por escribirme. En qué te puedo ayudar? Elige abajo o cuéntamelo por aquí.",
       saveAs: "Qué busca",
       options: [
         { title: "Quiero aprender", next: "aprender" },
@@ -129,6 +129,13 @@ export default function FlowEditor({
   }
 
   async function save() {
+    // Says which box it is, and opens it, instead of leaving them to look.
+    const unfinished = draft.steps.find((step) => missing(step));
+    if (unfinished) {
+      select(unfinished.id);
+      setError(`${stepName(draft.steps, unfinished.id)}: ${missing(unfinished)?.toLowerCase()}.`);
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
@@ -204,7 +211,7 @@ export default function FlowEditor({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
-        <input className="ui-field min-w-40 flex-1 text-base font-medium" aria-label="Nombre de la conversación" value={draft.name} maxLength={100} placeholder="Nombre (si no pones, se lo ponemos)" onChange={(event) => change({ name: event.target.value })} />
+        <input className="ui-field min-w-40 flex-1 text-base font-medium" aria-label="Nombre de la conversación" value={draft.name} maxLength={100} placeholder="Nombre (opcional)" onChange={(event) => change({ name: event.target.value })} />
         {toolbar}
         {people && wide && <button type="button" className="ui-button" aria-pressed={panel === "people"} onClick={() => setPanel(panel === "people" ? null : "people")}>Personas</button>}
         {wide ? (

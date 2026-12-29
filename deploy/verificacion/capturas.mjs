@@ -104,6 +104,11 @@ await Promise.all(
     const foto = async (nombre) => { await nueva.waitForTimeout(500); await nueva.screenshot({ path: `${carpeta}/${tam}-${nombre}.png` }); };
     if (tam === "movil") await nueva.setViewportSize({ width: 390, height: 2600 });
     await nueva.goto(`${BASE}/flows/new`, { waitUntil: "load" });
+    // El ejemplo trae un botón sin enlace: no deja crearla y dice dónde falta.
+    await nueva.getByRole("button", { name: "Crear conversación" }).click({ timeout: 15_000 });
+    await nueva.getByText("Mensaje 2: falta el enlace de un botón.").waitFor({ timeout: 15_000 });
+    await foto("falta-enlace");
+    await nueva.getByLabel("Enlace del botón 1").first().fill("https://ejemplo.test/curso", { timeout: 15_000 });
     if (tam === "escritorio") await nueva.getByText("Empieza aquí").click({ timeout: 15_000 });
     await nueva.getByLabel("Contesta a una historia").click({ timeout: 15_000 });
     await foto("empieza-historia");
@@ -131,9 +136,13 @@ await Promise.all(
     await nueva.getByRole("button", { name: "Crear conversación" }).click();
     await nueva.waitForURL(/\/flows\/(?!new)/, { timeout: 15_000 }).catch(() => errores.push(`${tam}: no se crea la conversación con audio`));
     await nueva.waitForTimeout(1500);
+    const nombre = await nueva.getByLabel("Nombre de la conversación").inputValue();
+    if (nombre !== "Después de recibir el recurso de 1 campaña") errores.push(`${tam}: nombre puesto «${nombre}»`);
     await foto("audio-creada");
     await nueva.close();
   })
 );
 await navegador.close();
 console.log(errores.length ? `Avisos:\n${errores.join("\n")}` : "Sin errores de página");
+// Con la versión nueva un aviso es un fallo; la de antes ya está instalada.
+if (errores.length && ids.conAudio) process.exit(1);
