@@ -133,7 +133,7 @@ async function disparar(ids, sufijo, marca = "") {
 
   await falso("/__vaciar");
   await escribir(`persona_dm_${sufijo}`, "nod", `mid_dm_${sufijo}`);
-  salida.porDm = await hasta(async () => { const l = await enviados(); return l.length >= 1 && l; }, "respuesta a un DM con la palabra");
+  salida.porDm = await hasta(async () => { const l = await enviados(); return l.length >= 2 && l; }, "respuesta a un DM con la palabra y su mensaje posterior");
 
   await espera(1500);
   for (const k of Object.keys(salida)) {
