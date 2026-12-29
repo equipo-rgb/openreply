@@ -237,7 +237,7 @@ function AccountForm({ data, onSaved }: { data: AccountAi; onSaved: (data: Accou
           <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium">{data.connected ? "Volver a conectarla" : "Cómo se hace, son 3 pasos"}</summary>
           <ol className="list-decimal space-y-5 pl-5 text-sm">
             <li>
-              Abre <a className="font-medium text-accent underline" href="https://platform.claude.com/keys/workload-identity" target="_blank" rel="noreferrer">los permisos de Claude</a>, pulsa «Connect workload» y elige «Custom OIDC».
+              Abre <a className="font-medium text-accent underline" href="https://platform.claude.com/keys/workload-identity" target="_blank" rel="noreferrer">los permisos de Claude</a>, pulsa «Connect workload» y elige «Custom OIDC». Esa página está en inglés: los nombres los verás tal cual.
             </li>
             <li className="space-y-3">
               <p>Copia allí estos tres datos, cada uno en su casilla.</p>
@@ -246,15 +246,15 @@ function AccountForm({ data, onSaved }: { data: AccountAi; onSaved: (data: Accou
               <Copy label="Audience" value={data.identity.audience} />
             </li>
             <li className="space-y-3">
-              <p>Al terminar, Claude te enseña unos códigos. Cópialos todos y pégalos aquí, da igual el orden.</p>
+              <p>Al terminar, copia dos códigos y pégalos aquí juntos, da igual el orden: el del permiso, que empieza por fdrl_, y el de tu organización, que es largo y con guiones. Si copias algo de más, no pasa nada.</p>
               <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); void send({ connect: pasted }, "Conectada: Claude ya deja entrar a OpenReply."); }}>
-                <textarea className="ui-field field-sizing-content" rows={3} maxLength={5000} aria-label="Lo que te ha dado Claude" placeholder="fdrl_…" value={pasted} onChange={(event) => setPasted(event.target.value)} />
+                <textarea className="ui-field min-h-24" rows={3} maxLength={5000} aria-label="Lo que te ha dado Claude" placeholder={"fdrl_…\n1a2b3c4d-…"} value={pasted} onChange={(event) => setPasted(event.target.value)} />
                 <button className="ui-button ui-button-primary" disabled={busy || !pasted.trim()}>Conectar</button>
               </form>
             </li>
           </ol>
         </details>
-        <p className="text-sm text-muted">Lo que conteste se paga con el saldo de Claude para programas. Los planes Max, Ultra y Team traen saldo cada mes para esto: se activa en Claude, en Ajustes, Facturación.</p>
+        <p className="text-sm text-muted">Cada respuesta gasta un poco del saldo de tu cuenta de Claude. Los planes Max, Ultra y Team traen saldo cada mes para esto: se activa en Claude, en Ajustes, Facturación. Con otro plan hay que comprarlo. Sin saldo, la IA no contesta y te pasa a la gente a ti.</p>
       </section>
 
       <section className="panel space-y-5 rounded-xl p-5">
