@@ -109,7 +109,13 @@ await Promise.all(
     await nueva.getByText("Mensaje 2: falta el enlace de un botón.").waitFor({ timeout: 15_000 });
     await foto("falta-enlace");
     await nueva.getByLabel("Enlace del botón 1").first().fill("https://ejemplo.test/curso", { timeout: 15_000 });
-    if (tam === "escritorio") await nueva.getByText("Empieza aquí").click({ timeout: 15_000 });
+    if (tam === "escritorio") {
+      // El lienzo se ha ido a la caja que fallaba.
+      await nueva.getByRole("button", { name: "Listo" }).click();
+      await nueva.getByRole("button", { name: "Ver todo" }).click();
+      await nueva.waitForTimeout(600);
+      await nueva.getByText("Empieza aquí").click({ timeout: 15_000 });
+    }
     await nueva.getByLabel("Contesta a una historia").click({ timeout: 15_000 });
     await foto("empieza-historia");
     await nueva.getByLabel("Comenta un reel y recibe el recurso").click();
