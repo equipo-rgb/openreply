@@ -3,7 +3,7 @@
  * Claude and without sending anything, and checks what it does in each.
  */
 import { connectionOf } from "@/lib/ai/claude";
-import { defaults, introduce, recordSpend, type ModelId } from "@/lib/ai/settings";
+import { defaults, introduce, type ModelId } from "@/lib/ai/settings";
 import { NoAnswer, think, type Decision } from "@/lib/ai/think";
 import { normalize, openingLine, type FlowStep } from "@/lib/flows/definition";
 import { createFlowSchema, firstProblem } from "@/lib/flows/store";
@@ -92,9 +92,9 @@ export async function takeExam(plan: Plan): Promise<{ results: Result[]; costMic
           tags: [...new Set(steps.flatMap((other) => other.tag ?? []))],
           lines,
           person: test.person,
+          // Not on the day's account: an exam must never leave the followers without an answer.
           onCost: async (cost) => {
             costMicros += cost;
-            await recordSpend(account.id, cost);
           },
         });
         if (!spoken && decision.message) decision.message = introduce(settings.intro, decision.message);

@@ -40,8 +40,10 @@ describe("someone says a resource never arrived", () => {
 });
 
 it("knows Spanish written in a hurry", () => {
-  for (const text of ["tranquilo, tengo gente empezando desde cero", "aqui nadie nace sabiendo", "dime como quieres montarlo", "cuentame algo mas"])
+  for (const text of ["tranquilo, tengo gente empezando desde cero", "aqui nadie nace sabiendo", "dime como quieres montarlo", "cuentame algo mas", "Tranqui, no necesitas saber programar.", "Normal, Zapier al principio lía bastante."])
     expect(findProblem(text, "reply", "")).toBeNull();
+  for (const text of ["We can call you tomorrow", "Posso te chamar amanhã", "Ti chiamo io domani mattina", "Je te rappelle demain matin"])
+    expect(findProblem(text, "reply", "")).toBe("No parece español");
 });
 
 it("keeps the notice apart from the answer", () => {
