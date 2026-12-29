@@ -112,7 +112,7 @@ createServer(async (req, res) => {
   // Un audio de mentira es lo que se dice en él, y el Whisper falso lo repite.
   if (url.pathname.startsWith("/lookaside.fbsbx.com/")) {
     if (!url.searchParams.has("ya")) {
-      res.writeHead(302, { location: `https://lookaside.fbsbx.com${url.pathname.slice(21)}${url.search}&ya=1` });
+      res.writeHead(302, { location: `https://lookaside.fbsbx.com${url.pathname.slice("/lookaside.fbsbx.com".length)}${url.search}&ya=1` });
       return res.end();
     }
     res.writeHead(200, { "content-type": "audio/mp4" });
