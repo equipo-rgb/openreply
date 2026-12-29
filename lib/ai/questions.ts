@@ -2,6 +2,7 @@
 import { prisma } from "@/lib/db/client";
 import { normalize } from "@/lib/flows/definition";
 import { saveSettingsSchema } from "./settings";
+import { oneQuestion } from "./think";
 
 export interface Question {
   accountId: string;
@@ -47,8 +48,10 @@ export async function answerQuestions(
   });
   if (!row) return { problem: "Esa pregunta ya estaba contestada." };
   const { instagramAccountId } = row;
-  // The mark keeps the question apart from the answer the AI may repeat.
-  const added = `${question.trim().replace(/[?\s]*$/, "?")} ${answer.trim()}`;
+  // The AI may repeat what is stated there, so only the answer can state things.
+  const asked = oneQuestion(question);
+  if (!asked) return { problem: "Escribe la pregunta en una sola frase, sin enlaces." };
+  const added = `${asked} ${answer.trim()}`;
   return prisma.$transaction(async (tx) => {
     // Two answers at once would otherwise leave only the last one.
     await tx.$executeRaw`SELECT 1 FROM "AiSettings" WHERE "instagramAccountId" = ${instagramAccountId} FOR UPDATE`;

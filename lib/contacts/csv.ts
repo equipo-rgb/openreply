@@ -4,11 +4,15 @@ import { LEVEL_NAMES } from "./interest";
 
 /**
  * People choose their own name and write what they want, and a spreadsheet runs
- * whatever begins like a formula. The apostrophe makes it plain text.
+ * whatever begins like a formula. The apostrophe makes it plain text. Also after
+ * anything a program could take for the end of a cell: not all of them split
+ * these files in the same place.
  */
+const FORMULA = /(^|[,;|"]\s*)([=+\-@＝＋－＠])/g;
+
 function cell(value: string | number) {
   const text = String(value).replace(/\s+/g, " ").trim();
-  const safe = /^[=+\-@]/.test(text) ? `'${text}` : text;
+  const safe = text.replace(FORMULA, "$1'$2");
   return `"${safe.replace(/"/g, '""')}"`;
 }
 

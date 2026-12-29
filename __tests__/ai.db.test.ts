@@ -67,6 +67,7 @@ import { handleFlowMessage, readAnswers, sweepFlows } from "../lib/flows/run";
 import { knownTags } from "../lib/flows/tags";
 import { RateLimitError } from "../lib/meta/client";
 import { openResend, settleResend, sweepResends } from "../lib/flows/resend";
+import { mount, PlanProblem, readPlan } from "../lib/setup/plan";
 import { recipientTokens } from "../lib/tracking/server";
 import { listen } from "../lib/voice/worker";
 
@@ -502,6 +503,59 @@ describe.skipIf(!DATABASE_URL)("the AI in a conversation, on a real Postgres", (
     expect((await listContacts("w1")).some((contact) => contact.id === person)).toBe(false);
     await savePerson("a1", person, { note: "Mi primo" });
     expect((await listContacts("w1")).some((contact) => contact.id === person)).toBe(true);
+  });
+
+  describe("setting an account up from a file", () => {
+    const plan = (part: object = {}) =>
+      readPlan(JSON.stringify({
+        account: "@CuentaPrueba",
+        ai: { about: "Enseño IA\nY también automatizaciones" },
+        conversations: [{ name: "Setter", trigger: "RESOURCE", campaigns: ["Guía DUO"], steps: STEPS }],
+        ...part,
+      }));
+    const rehearse = { write: false, live: false };
+    const save = { write: true, live: false };
+    const stored = () => state.db.flow.findMany({ where: { name: "Setter" } });
+    beforeEach(async () => {
+      await state.db.flow.deleteMany({ where: { id: { not: "f1" } } });
+      await state.db.flow.update({ where: { id: "f1" }, data: { isActive: false } });
+      await state.db.automation.upsert({
+        where: { id: "c1" }, update: {},
+        create: { id: "c1", workspaceId: "w1", instagramAccountId: "a1", name: "Guía DUO", keywords: ["X"], dmMessage: "hola" },
+      });
+    });
+
+    it("rehearses first, saves it switched off and changes it without repeating it", async () => {
+      expect((await mount(plan(), rehearse)).join("\n")).toMatch(/\+ Y también automatizaciones[^]*«Setter»: nueva[^]*no se ha guardado nada/);
+      expect(await stored()).toEqual([]);
+      await mount(plan(), save);
+      expect(await stored()).toMatchObject([{ isActive: false, trigger: "RESOURCE", campaignIds: ["c1"], workspaceId: "w1" }]);
+      const settings = await state.db.aiSettings.findFirstOrThrow();
+      expect(settings).toMatchObject({ about: "Enseño IA\nY también automatizaciones", claudeRuleId: "fdrl_prueba", autoSend: true });
+      expect((await mount(plan(), save)).join("\n")).toMatch(/sin cambios[^]*«Setter»: sin cambios[^]*nada que guardar/);
+      await mount(plan({ conversations: [{ name: "Setter", trigger: "KEYWORD", keywords: ["HOLA"], steps: STEPS }] }), save);
+      expect(await stored()).toMatchObject([{ isActive: false, trigger: "KEYWORD", keywords: ["HOLA"] }]);
+    });
+
+    it("does not touch what is answering people, nor switch anything on", async () => {
+      await mount(plan(), save);
+      await state.db.flow.updateMany({ where: { name: "Setter" }, data: { isActive: true } });
+      await expect(mount(plan({ ai: { about: "Otra cosa" } }), save)).rejects.toThrow(/ya está contestando/);
+      const changed = { ai: undefined, conversations: [{ name: "Setter", trigger: "KEYWORD", keywords: ["OTRA"], steps: STEPS }] };
+      await expect(mount(plan(changed), save)).rejects.toThrow(/está encendida/);
+      await mount(plan(changed), { write: true, live: true });
+      expect(await stored()).toMatchObject([{ isActive: true, keywords: ["OTRA"] }]);
+      await tune({ autoSend: false });
+      await expect(mount(plan({ ai: { autoSend: true } }), { write: true, live: true })).rejects.toThrow(/se enciende en la página/);
+    });
+
+    it("saves nothing at all when one part is wrong", async () => {
+      const conversations = [{ name: "Setter", trigger: "KEYWORD", keywords: ["HOLA"], steps: STEPS }, { name: "Rota", trigger: "RESOURCE", campaigns: ["No existe"], steps: STEPS }];
+      await expect(mount(plan({ conversations }), save)).rejects.toThrow(/no existe campaña «No existe»/);
+      await expect(mount(plan({ account: "otra" }), save)).rejects.toThrow(PlanProblem);
+      expect(await stored()).toEqual([]);
+      expect((await state.db.aiSettings.findFirstOrThrow()).about).toBe("Enseño IA");
+    });
   });
 
   describe("the reminder", () => {

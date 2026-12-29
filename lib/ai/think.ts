@@ -162,6 +162,18 @@ const spoken = (sentence: string) => sentence.toLowerCase().replace(/\s+/g, " ")
 /** Whoever reads «grátis» understands «gratis». */
 const fold = (text: string) => text.normalize("NFKD").replace(/\p{M}/gu, "");
 
+/**
+ * What someone asked, as a single question and nothing else. Once answered it
+ * becomes part of what the AI knows, and there it must not state anything.
+ */
+export function oneQuestion(text: string): string | null {
+  if (LINK.test(plain(text))) return null;
+  const all = sentences(clean(plain(text)));
+  const asked = (all.findLast((sentence) => sentence.includes("?")) ?? all.at(-1) ?? "").replace(/\s+/g, " ").replace(/^[\s¿¡]+|[\s.!?]+$/g, "");
+  if (!asked || asked.includes("@") || PHONE.test(asked)) return null;
+  return `¿${asked.slice(0, 250)}?`;
+}
+
 /** Full statements by the owner. A question says nothing, and «es gratis» alone could be about anything. */
 const statements = (knowledge: string) =>
   new Set(
@@ -331,7 +343,7 @@ export function check(
     tags: tags.filter((tag) => answer.tags.includes(tag)),
     reason: answer.reason.trim().slice(0, 300),
     interest: level ? { level, why: answer.interest.why.trim().slice(0, 200) } : null,
-    unknown: answer.unknown.trim().slice(0, 300) || null,
+    unknown: oneQuestion(answer.unknown),
     warning: findProblem(message, action, `${knowledge.about}\n${knowledge.faq}`),
   };
 }
