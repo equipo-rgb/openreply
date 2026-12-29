@@ -55,6 +55,7 @@ import { handleAiTurn, sweepAiTurns } from "../lib/flows/ai-turns";
 import { pauseAfterHumanReplies } from "../lib/flows/human-reply";
 import { handleFlowMessage, readAnswers } from "../lib/flows/run";
 import { knownTags } from "../lib/flows/tags";
+import { RateLimitError } from "../lib/meta/client";
 import { encryptToken } from "../lib/meta/oauth";
 import { recipientTokens } from "../lib/tracking/server";
 
@@ -303,7 +304,7 @@ describe.skipIf(!DATABASE_URL)("the AI in a conversation, on a real Postgres", (
   it("carries on after a failed send without repeating what went out", async () => {
     await write("empezar");
     answers = [{ action: "exit", exit: 1, message: "Va" }];
-    send.links.mockRejectedValueOnce(new Error("Instagram dice que no"));
+    send.links.mockRejectedValueOnce(new RateLimitError("espera"));
     await expect(due()).rejects.toThrow();
     expect(await run()).toMatchObject({ status: "ACTIVE" });
     await due(true);
