@@ -61,6 +61,7 @@ describe("what the AI may say", () => {
   it.each([
     "Entra en miweb.xyz", "Entra en miweb．com", "Es miweb punto com", "Escribe a @otracuenta", "Llama al 600 11 22 33",
     "Son cien euros", "Son 4 euros", "Te lo dejo en 30 libras", "Tienes garantía", "Te lo doy gratis", "Tienes un descuento",
+    "Te lo doy grátis", "Te devolvemos el dinero", "Te lo dejo a mitad de precio", "No pagas nada", "Te invito yo", "Lo tienes en un año",
     "Quedan 3 plazas", "Lo tienes en 24 horas", "Lo tienes en dos semanas", "Quedan 3", "Dura 4 horas",
     "Cuesta 12€", "Cuesta 12,00€", "Cuesta 1200$", "Cuesta 1.200.000€", "Son dos mil euros", "Te lo doy gra\u200btis",
     "Sure, you get a full refund if you do not like it", "We can do it for you in a couple of weeks", "Claro, full refund para ti",
@@ -75,6 +76,7 @@ describe("what the AI may say", () => {
     expect(findProblem("¡Claro! La mentoría del domingo es gratis. ¿Te apuntas?", "reply", told)).toBeNull();
     for (const message of ["El curso es gratis.", "Es gratis.", "El curso dura dos semanas.", "Vale 500 pesos.", "El curso dura 32 semanas."])
       expect(findProblem(message, "reply", told)).toContain("no son tuyas");
+    expect(findProblem("No, es gratis para empresas", "reply", "No es gratis para empresas.")).toContain("no son tuyas");
     expect(findProblem("El curso cuesta 150 €", "reply", "El curso cuesta 1,50 €")).not.toBeNull();
     expect(findProblem("El curso cuesta 200 €", "reply", "El curso cuesta 1.200 €")).not.toBeNull();
   });
@@ -85,7 +87,7 @@ describe("what the AI may say", () => {
     "leaves other languages to a person: «%s»",
     (message) => expect(findProblem(message, "reply", "")).toContain("español")
   );
-  it.each(["Genial, cuéntame más", "¿Y a qué te dedicas?", "Vale, te paso esto", "Genial, te leemos", "Te contestan ellos", "Va",
+  it.each(["Genial, cuéntame más", "¿Y a qué te dedicas?", "Vale, te paso esto", "Genial, te leemos", "Te contestan ellos", "Va", "En la página te lo explican",
     "Eso es justo lo que vemos en la comunidad 🙌🏽 ¿Has probado ya alguna herramienta?"])("lets normal talk through: «%s»", (message) => {
     expect(findProblem(message, "reply", "")).toBeNull();
   });

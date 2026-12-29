@@ -27,6 +27,10 @@ export default function FlowSwitch({
         body: JSON.stringify({ isActive: !isActive }),
       });
       const payload = await response.json();
+      if (response.status === 409) {
+        onError(payload.error);
+        return;
+      }
       if (!payload.success) throw new Error(payload.error);
       onChanged(!isActive, isActive ? [] : payload.clashes);
     } catch {

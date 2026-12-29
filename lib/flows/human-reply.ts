@@ -76,4 +76,11 @@ async function pauseAfterHumanReply(echo: EchoEvent, accountId: string | undefin
     create: { instagramAccountId: accountId, contactId: echo.contactId, pausedUntil },
     update: { pausedUntil },
   });
+  // Nobody is waiting for an answer any more, neither theirs nor the AI's.
+  const who = { instagramAccountId: accountId, contactId: echo.contactId };
+  await prisma.aiTurn.updateMany({
+    where: { ...who, status: { in: ["WAITING", "REVIEW"] } },
+    data: { status: "DISCARDED" },
+  });
+  await prisma.flowRun.updateMany({ where: { ...who, status: "HUMAN" }, data: { status: "DONE" } });
 }

@@ -6,7 +6,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import type { AccountOption } from "@/components/account-select";
 import FlowCanvas, { START } from "@/components/flow-canvas";
 import { StartForm, StepForm } from "@/components/flow-forms";
-import FlowPreview from "@/components/flow-preview";
+import FlowPreview, { NEW_TRIAL, type Trial } from "@/components/flow-preview";
 import { findStep, reachableIds, type FlowStep } from "@/lib/flows/definition";
 import { choose, removeStep, startAt, stepName, type Choice, type Output } from "@/lib/flows/edit";
 import { simulate } from "@/lib/flows/simulate";
@@ -70,7 +70,8 @@ export default function FlowEditor({
   const [dirty, setDirty] = useState(false);
   const [selected, setSelected] = useState(START);
   const [panel, setPanel] = useState<"edit" | "try" | "people" | null>(null);
-  const [replies, setReplies] = useState<string[]>([]);
+  const [trial, setTrial] = useState<Trial>(NEW_TRIAL);
+  const [tags, setTags] = useState<string[]>([]);
   const wide = useSyncExternalStore(watchWidth, () => window.matchMedia(WIDE).matches, () => null);
 
   useEffect(() => {
@@ -95,6 +96,13 @@ export default function FlowEditor({
       })
       .catch(() => setError("No se han podido cargar tus cuentas de Instagram. Recarga la página."));
   }, [flowId]);
+
+  useEffect(() => {
+    fetch("/api/contacts")
+      .then((response) => response.json())
+      .then((payload) => setTags(payload.success ? payload.data.tags : []))
+      .catch(() => setTags([]));
+  }, []);
 
   const change = (part: Partial<FlowDraft>) => {
     setSaved(null);
@@ -146,6 +154,7 @@ export default function FlowEditor({
       key={step.id}
       step={step}
       steps={draft.steps}
+      tags={tags}
       onChange={(updated) => change({ steps: draft.steps.map((other) => (other.id === updated.id ? updated : other)) })}
       onChoose={(output, choice) => pick(step.id, output, choice)}
       onRemove={
@@ -159,7 +168,7 @@ export default function FlowEditor({
       }
     />
   );
-  const preview = <FlowPreview steps={draft.steps} opening={opening} replies={replies} onReplies={setReplies} />;
+  const preview = <FlowPreview accountId={draft.instagramAccountId} steps={draft.steps} opening={opening} trial={trial} onTrial={setTrial} />;
   const notice = error ? (
     <div role="alert" className="flex items-start gap-3 rounded-xl border border-error/50 bg-[var(--ui-elevated)] p-3 pl-4 text-sm shadow-2xl">
       <p className="flex-1 py-1">{error}</p>
@@ -175,6 +184,7 @@ export default function FlowEditor({
     </div>
   ) : null;
   const chosen = findStep(draft.steps, selected);
+  const here = panel === "try" ? simulate(draft.steps, trial.replies, trial.decisions) : null;
   const reached = reachableIds(draft.steps);
 
   return (
@@ -184,7 +194,7 @@ export default function FlowEditor({
         {toolbar}
         {people && wide && <button type="button" className="ui-button" aria-pressed={panel === "people"} onClick={() => setPanel(panel === "people" ? null : "people")}>Personas</button>}
         {wide ? (
-          <button type="button" className="ui-button" aria-pressed={panel === "try"} onClick={() => { setReplies([]); setPanel(panel === "try" ? null : "try"); }}>Probar</button>
+          <button type="button" className="ui-button" aria-pressed={panel === "try"} onClick={() => { setTrial(NEW_TRIAL); setPanel(panel === "try" ? null : "try"); }}>Probar</button>
         ) : (
           <a className="ui-button" href="#probar">Probar</a>
         )}
@@ -200,7 +210,7 @@ export default function FlowEditor({
         <div className="relative h-[calc(100dvh-17rem)] min-h-[440px]">
           <FlowCanvas
             draft={draft}
-            selected={panel === "edit" ? selected : panel === "try" ? (simulate(draft.steps, replies).waiting?.id ?? null) : null}
+            selected={panel === "edit" ? selected : ((here?.waiting ?? here?.thinking)?.id ?? null)}
             covered={panel ? 364 : 0}
             onSelect={select}
             onSteps={(steps) => change({ steps })}

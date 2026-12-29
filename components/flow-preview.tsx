@@ -1,41 +1,79 @@
 "use client";
 
 /** A chat you can try out while editing. Nothing here reaches Instagram. */
-import { useEffect, useId, useRef, useState } from "react";
+import Link from "next/link";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import type { Decision } from "@/lib/ai/think";
 import type { FlowStep } from "@/lib/flows/definition";
-import { simulate } from "@/lib/flows/simulate";
+import { asConversation, simulate } from "@/lib/flows/simulate";
+
+/** What has been said in the preview: by the visitor, and by the AI. */
+export interface Trial {
+  replies: string[];
+  decisions: Decision[];
+}
+export const NEW_TRIAL: Trial = { replies: [], decisions: [] };
 
 export default function FlowPreview({
+  accountId,
   steps,
   opening,
-  replies,
-  onReplies,
+  trial,
+  onTrial,
 }: {
+  accountId: string;
   steps: FlowStep[];
   opening: string;
-  replies: string[];
-  onReplies: (replies: string[]) => void;
+  trial: Trial;
+  onTrial: (trial: Trial) => void;
 }) {
+  const { replies, decisions } = trial;
   const hint = useId();
   const chat = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (replies.length > 0) chat.current?.scrollTo({ top: chat.current.scrollHeight });
-  }, [replies]);
+  }, [replies, decisions]);
   const [text, setText] = useState("");
-  const { lines, waiting } = simulate(steps, replies);
+  const { lines, waiting, thinking } = simulate(steps, replies, decisions);
+  const usesAi = steps.some((step) => step.type === "ai");
+  // The same question is only asked once, whatever makes this render again.
+  const question = thinking
+    ? JSON.stringify({ account: accountId, step: thinking, lines: asConversation(opening, lines).slice(-60), first: decisions.length === 0 })
+    : null;
+  const [failed, setFailed] = useState<{ question: string; error: string } | null>(null);
+  const problem = failed && failed.question === question ? failed.error : null;
+  const answered = useCallback((decision: Decision) => onTrial({ replies, decisions: [...decisions, decision] }), [onTrial, replies, decisions]);
+  const latest = useRef(answered);
+  useEffect(() => {
+    latest.current = answered;
+  });
+  useEffect(() => {
+    if (!question || problem) return;
+    const cancel = new AbortController();
+    fetch("/api/ai/try", { method: "POST", headers: { "Content-Type": "application/json" }, body: question, signal: cancel.signal })
+      .then((response) => response.json())
+      .then((payload) => {
+        if (payload.success) latest.current(payload.data);
+        else setFailed({ question, error: payload.error });
+      })
+      .catch(() => {
+        if (!cancel.signal.aborted) setFailed({ question, error: "No se ha podido preguntar a la IA." });
+      });
+    return () => cancel.abort();
+  }, [question, problem]);
   const lastQuestion = lines.findLastIndex((line) => line.buttons?.some((button) => !button.link));
 
   function reply(value: string) {
     if (!value.trim()) return;
-    onReplies([...replies, value.trim()]);
+    onTrial({ replies: [...replies, value.trim()], decisions });
     setText("");
   }
 
   return (
     <section aria-label="Prueba de la conversación" className="flex h-full min-h-72 flex-col rounded-xl border border-border">
       <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
-        <p id={hint} className="text-xs text-muted">Escribe o pulsa como si fueras la otra persona. No se envía nada.</p>
-        <button type="button" className="ui-button shrink-0" onClick={() => onReplies([])} disabled={replies.length === 0}>
+        <p id={hint} className="text-xs text-muted">Escribe o pulsa como si fueras la otra persona. No se envía nada.{usesAi && " La IA contesta de verdad, al momento, y gasta un poco."}</p>
+        <button type="button" className="ui-button shrink-0" onClick={() => { setFailed(null); onTrial(NEW_TRIAL); }} disabled={replies.length + decisions.length === 0}>
           Reiniciar
         </button>
       </div>
@@ -72,6 +110,16 @@ export default function FlowPreview({
             </div>
           )
         )}
+        {thinking && !problem && <p className="self-start rounded-2xl bg-surface-hover px-4 py-2 text-sm text-muted">La IA está pensando…</p>}
+        {problem && (
+          <div role="alert" className="space-y-3 rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">
+            <p>{problem}</p>
+            <p className="flex flex-wrap gap-2">
+              <button type="button" className="ui-button" onClick={() => setFailed(null)}>Probar otra vez</button>
+              <Link className="ui-button" href="/ai" target="_blank">Abrir la página IA</Link>
+            </p>
+          </div>
+        )}
       </div>
       <form
         className="flex gap-2 border-t border-border p-3"
@@ -81,7 +129,7 @@ export default function FlowPreview({
           className="ui-field"
           aria-label="Escribe como si fueras la otra persona"
           aria-describedby={hint}
-          placeholder={waiting ? "Escribe algo" : "Ha terminado"}
+          placeholder={waiting ? "Escribe algo" : thinking ? "Espera a la IA" : "Ha terminado"}
           value={text}
           disabled={!waiting}
           onChange={(event) => setText(event.target.value)}

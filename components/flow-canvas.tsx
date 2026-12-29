@@ -21,12 +21,13 @@ import {
 import { createContext, use, useEffect, useRef, useState } from "react";
 import { describeStep } from "@/components/flow-forms";
 import type { FlowDraft } from "@/components/flow-editor";
-import { findStep, MAX_OPTIONS, MAX_STEPS, reachableIds, type FlowStep } from "@/lib/flows/definition";
+import { findStep, MAX_STEPS, reachableIds, type FlowStep } from "@/lib/flows/definition";
 import {
   arrange,
   CARD_WIDTH,
   GAP_X,
   hasAnswers,
+  maxButtons,
   missing,
   readButtons,
   readOutput,
@@ -293,11 +294,16 @@ function NextMenu({
   }, []);
   const isButton = menu.output !== "next";
   const button = isButton && menu.output !== "add" ? readButtons(step)[Number(menu.output.slice(1))] : null;
+  const robot = step.type === "ai";
   const title = button
-    ? `Al pulsar «${button.title || "este botón"}»`
+    ? robot
+      ? `Si la IA elige «${button.title || "esta salida"}»`
+      : `Al pulsar «${button.title || "este botón"}»`
     : isButton
-      ? "¿Qué hace el botón nuevo?"
-      : hasAnswers(step)
+      ? robot ? "¿Adónde lleva la salida nueva?" : "¿Qué hace el botón nuevo?"
+      : robot
+        ? "Si la IA no lo consigue"
+        : hasAnswers(step)
         ? "Si escribe otra cosa"
         : `Después de ${stepName(steps, step.id)}`;
   const target = menu.output === "add" ? null : readOutput(step, menu.output);
@@ -315,7 +321,13 @@ function NextMenu({
           <span aria-hidden="true">💬</span> Mandar otro mensaje
         </button>
       )}
-      {isButton && (
+      {!full && !robot && (
+        <button type="button" className={item} onClick={() => onPick({ do: "ai", at: menu.at })}>
+          <span aria-hidden="true">🤖</span>
+          <span>Que conteste la IA<span className="block text-xs text-muted">Habla con la persona y elige el camino</span></span>
+        </button>
+      )}
+      {isButton && !robot && (
         <button type="button" className={item} onClick={() => onPick({ do: "link" })}>
           <span aria-hidden="true">🔗</span> Abrir un enlace
         </button>
@@ -400,28 +412,30 @@ function StepBox({ id, selected }: NodeProps) {
   };
 
   return (
-    <div className={`flow-box ${selected ? "is-selected" : ""} ${step.type === "handoff" ? "is-person" : ""}`} style={{ width: CARD_WIDTH }}>
+    <div className={`flow-box ${selected ? "is-selected" : ""} ${step.type === "handoff" ? "is-person" : step.type === "ai" ? "is-ai" : ""}`} style={{ width: CARD_WIDTH }}>
       <Handle type="target" position={Position.Left} className="flow-entry" isConnectableStart={false} />
       <p className="flow-title">
-        <span aria-hidden="true">{step.type === "handoff" ? "🙋" : "💬"}</span>
+        <span aria-hidden="true">{step.type === "handoff" ? "🙋" : step.type === "ai" ? "🤖" : "💬"}</span>
         {stepName(steps, id)}
       </p>
       <div className="p-3">
         <div className="space-y-2 text-sm">
           {(step.text || step.type !== "handoff") && (
-            <p className={`line-clamp-6 whitespace-pre-wrap break-words rounded-xl bg-surface-hover px-3 py-2 ${step.text ? "" : "text-muted"}`}>{step.text.replaceAll("{username}", "(su usuario)") || "Toca para escribir el mensaje"}</p>
+            <p className={`line-clamp-6 whitespace-pre-wrap break-words rounded-xl bg-surface-hover px-3 py-2 ${step.text ? "" : "text-muted"}`}>{step.text.replaceAll("{username}", "(su usuario)") || (step.type === "ai" ? "Toca para decirle qué tiene que conseguir" : "Toca para escribir el mensaje")}</p>
           )}
+          {step.type === "ai" && buttons.length > 0 && <p className="text-xs text-muted">La IA elige una de estas salidas:</p>}
           {buttons.map((button, index) => (
             <div key={index} className="relative -mr-3 pr-3">
-              <span className="block truncate rounded-lg border border-border-hover px-3 py-2 text-center font-medium">{button.title || "Botón sin nombre"}{button.url !== undefined && <span aria-label="abre un enlace"> ↗</span>}</span>
+              <span className={`rounded-lg border border-border-hover px-3 py-2 font-medium ${step.type === "ai" ? "line-clamp-3" : "block truncate text-center"}`}>{button.title || (step.type === "ai" ? "Salida sin nombre" : "Botón sin nombre")}{button.url !== undefined && <span aria-label="abre un enlace"> ↗</span>}</span>
               {button.url === undefined && dot(`b${index}`)}
             </div>
           ))}
         </div>
         {step.type === "handoff" && <p className="mt-2 text-xs text-muted">El bot se para y te llega un aviso a Slack.</p>}
-        {step.type !== "handoff" && buttons.length < MAX_OPTIONS && (
+        {step.tag && <p className="mt-2 truncate text-xs text-muted">Pone la etiqueta <strong className="font-medium text-foreground">{step.tag}</strong></p>}
+        {buttons.length < maxButtons(step) && (
           <button type="button" className={`nodrag mt-2 min-h-9 w-full rounded-lg border border-dashed text-xs hover:bg-surface-hover ${origin === `${id}:add` ? "border-accent text-accent" : "border-[var(--ui-faint)]"}`} onClick={(event) => { event.stopPropagation(); open(id, "add", event.currentTarget); }}>
-            Añadir botón
+            {step.type === "ai" ? "Añadir salida" : "Añadir botón"}
           </button>
         )}
         {problem && <p className="mt-2 rounded-lg bg-warning/10 px-3 py-2 text-xs text-warning">{problem}</p>}
@@ -429,7 +443,7 @@ function StepBox({ id, selected }: NodeProps) {
       </div>
       {step.type !== "handoff" && (
         <div className="relative border-t border-border py-3 pl-3 pr-6 text-right text-[13px]">
-          {hasAnswers(step) ? "Si escribe otra cosa" : step.type === "question" ? "Cuando conteste" : step.next ? "Luego sigue con" : "¿Qué pasa después?"}
+          {step.type === "ai" ? "Si no lo consigue" : hasAnswers(step) ? "Si escribe otra cosa" : step.type === "question" ? "Cuando conteste" : step.next ? "Luego sigue con" : "¿Qué pasa después?"}
           {dot("next")}
         </div>
       )}

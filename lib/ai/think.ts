@@ -112,13 +112,14 @@ const SPANISH =
 
 /** «Tengo 2 preguntas»: says nothing about what is on offer. */
 const HARMLESS = /(?<![\p{L}\p{N}.,])(?:[1-9]|dos|tres)\s+(?:preguntas?|cosas?|cositas?|opciones)(?!\p{L})/giu;
-/** Money, figures and promises: what only the owner can put into words. */
+/** Money, figures and promises: what only the owner can put into words. Without accents: see `fold`. */
 const SENSITIVE = [
   /[\p{N}\p{Sc}%]/u,
-  /(?<!\p{L})(?:euros?|eur|usd|d[oó]lar(?:es)?|dollars?|bucks?|gbp|libras?|pounds?|quid|pesos?|pavos?|reais|soles|mxn|cop|ars|clp|por ciento|percent)(?!\p{L})/iu,
-  /(?<!\p{L})(?:dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince|dieci\p{L}+|veint\p{L}+|treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa|cien|cientos?|\p{L}+cient[oa]s|quinient[oa]s|mil|miles|mill[oó]n|millones|docenas?)(?!\p{L})/iu,
-  /(?<!\p{L})(?:una?|medi[oa]|par de)\s+(?:d[ií]as?|horas?|semanas?|mes(?:es)?|años?|minutos?|plazas?|clases?|sesi[oó]n(?:es)?)(?!\p{L})/iu,
-  /(?<!\p{L})(?:gratis|gratuit\p{L}*|regal\p{L}+|descuentos?|descontos?|rebajas?|ofertas?|garant\p{L}+|reembols\p{L}+|devoluci\p{L}+|devolvemos|free|refund\p{L}*|discount\p{L}*|guarante\p{L}+|warrant\p{L}+|money\s+back|rembours\p{L}+|remises?|rimbors\p{L}+|sconto|sconti|kostenlos|rabatt|erstatt\p{L}+)(?!\p{L})/iu,
+  /(?<!\p{L})(?:euros?|eur|usd|dolar(?:es)?|dollars?|bucks?|gbp|libras?|pounds?|quid|pesos?|pavos?|reais|soles|mxn|cop|ars|clp|por ciento|percent)(?!\p{L})/iu,
+  /(?<!\p{L})(?:dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince|dieci\p{L}+|veint\p{L}+|treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa|cien|cientos?|\p{L}+cient[oa]s|quinient[oa]s|mil|miles|millon|millones|docenas?)(?!\p{L})/iu,
+  /(?<!\p{L})(?:una?|medi[oa]|par de)\s+(?:dias?|horas?|semanas?|mes(?:es)?|anos?|minutos?|plazas?|clases?|sesion(?:es)?)(?!\p{L})/iu,
+  /(?<!\p{L})(?:gratis|gratuit\p{L}*|regal\p{L}+|descuentos?|descontos?|rebajas?|ofertas?|garant\p{L}+|reembols\p{L}+|devoluci\p{L}+|devolv\p{L}+|devuelv\p{L}+|free|refund\p{L}*|discount\p{L}*|guarante\p{L}+|warrant\p{L}+|money\s+back|rembours\p{L}+|remises?|rimbors\p{L}+|sconto|sconti|kostenlos|rabatt|erstatt\p{L}+)(?!\p{L})/iu,
+  /(?<!\p{L})(?:dinero|precios?|barat\p{L}+|cuesta\p{L}*|costes?|costos?|cost\p{L}{2,}|cobr\p{L}+|pag(?:[oa]|as|an|ar\p{L}*|amos|os|ues?|uen|ad[oa]s?|ando)|financi\p{L}+|mitad|sin cargo|invit\p{L}+|asegur\p{L}+|promet\p{L}+)(?!\p{L})/iu,
 ];
 
 /** What is seen on screen: nothing invisible in the middle of a word. */
@@ -129,7 +130,10 @@ const plain = (text: string) =>
     .replace(/\p{M}/gu, "");
 /** With its closing mark, and never cut in the middle of 1.200. */
 const sentences = (text: string) => text.split(/(?<=[.!?\n])(?!\d)/).filter((sentence) => /[\p{L}\p{N}]/u.test(sentence));
-const spoken = (sentence: string) => sentence.toLowerCase().replace(/[^\p{L}\p{N}\p{Sc}%]+/gu, " ").trim();
+/** Commas and signs count: «No, es gratis» is not «No es gratis». */
+const spoken = (sentence: string) => sentence.toLowerCase().replace(/\s+/g, " ").replace(/^[\s¡"'«]+|[\s.!"'»]+$/g, "");
+/** Whoever reads «grátis» understands «gratis». */
+const fold = (text: string) => text.normalize("NFKD").replace(/\p{M}/gu, "");
 
 /** Full statements by the owner. A question says nothing, and «es gratis» alone could be about anything. */
 const statements = (knowledge: string) =>
@@ -159,7 +163,7 @@ export function findProblem(message: string, action: Decision["action"], knowled
   const approved = statements(known);
   for (const sentence of sentences(text)) {
     if (approved.has(spoken(sentence))) continue;
-    const rest = sentence.replace(HARMLESS, " ");
+    const rest = fold(sentence.replace(HARMLESS, " "));
     if (SENSITIVE.some((pattern) => pattern.test(rest)))
       return `Habla de dinero, números o promesas con palabras que no son tuyas: «${sentence.trim().slice(0, 80)}»`;
     // The lists above only cover Spanish well, so anything else waits for a person.

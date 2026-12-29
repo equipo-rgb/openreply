@@ -1,16 +1,20 @@
 "use client";
 
 /** The forms of the conversation editor: how it starts and what each box does. */
+import Link from "next/link";
 import { useId } from "react";
 import AccountSelect, { type AccountOption } from "@/components/account-select";
 import type { FlowDraft } from "@/components/flow-editor";
 import KeywordInput from "@/components/keyword-input";
 import {
   MAX_BUTTON_TITLE,
+  MAX_EXITS,
   MAX_OPTIONS,
   MAX_STEPS,
   MAX_TEXT,
   MAX_TEXT_WITH_BUTTONS,
+  findStep,
+  type AiStep,
   type FlowStep,
 } from "@/lib/flows/definition";
 import {
@@ -69,19 +73,84 @@ export function StartForm({
   );
 }
 
-export function StepForm({
-  step,
-  steps,
-  onChange,
-  onChoose,
-  onRemove,
-}: {
-  step: FlowStep;
+interface StepFormProps<Step extends FlowStep> {
+  step: Step;
   steps: FlowStep[];
+  /** Tags already in use, to offer them. */
+  tags: string[];
   onChange: (step: FlowStep) => void;
   onChoose: (output: Output, choice: Choice) => void;
   onRemove?: () => void;
-}) {
+}
+
+export function StepForm({ step, ...props }: StepFormProps<FlowStep>) {
+  return (
+    <div className="space-y-5">
+      {step.type === "ai" ? <AiForm step={step} {...props} /> : <MessageForm step={step} {...props} />}
+      <TagField step={step} tags={props.tags} onChange={props.onChange} />
+      {props.onRemove && <button type="button" className="ui-button ui-button-danger w-full" onClick={props.onRemove}>Borrar esta caja</button>}
+    </div>
+  );
+}
+
+function TagField({ step, tags, onChange }: Pick<StepFormProps<FlowStep>, "step" | "tags" | "onChange">) {
+  const listId = useId();
+  return (
+    <label className="flex flex-col gap-2">
+      <span className="ui-label">Poner esta etiqueta a quien llegue aquí (opcional)</span>
+      <input className="ui-field" list={listId} maxLength={30} placeholder="Tiene empresa" value={step.tag ?? ""} onChange={(event) => onChange({ ...step, tag: event.target.value || undefined })} />
+      <datalist id={listId}>{tags.map((tag) => <option key={tag} value={tag} />)}</datalist>
+    </label>
+  );
+}
+
+function AiForm({ step, steps, onChange, onChoose }: StepFormProps<AiStep>) {
+  const goalId = useId();
+  const set = (index: number, title: string) =>
+    onChange({ ...step, options: step.options.map((other, i) => (i === index ? { ...other, title } : other)) });
+  return (
+    <>
+      <p className="text-sm text-muted">La IA habla con la persona hasta saber por dónde llevarla. Lo que sabe de ti se lo cuentas en la <Link className="font-medium text-accent underline" href="/ai" target="_blank">página IA</Link>.</p>
+      <div className="flex flex-col gap-2">
+        <label htmlFor={goalId} className="ui-label">Qué tiene que conseguir</label>
+        <textarea id={goalId} className="ui-field min-h-28 field-sizing-content" rows={4} maxLength={1500} placeholder="Averigua si quiere aprender por su cuenta o si tiene una empresa, y qué quiere automatizar." value={step.text} onChange={(event) => onChange({ ...step, text: event.target.value })} />
+        <p className="text-xs text-muted">Esto solo lo lee la IA. La persona no lo ve.</p>
+      </div>
+      <div className="space-y-3">
+        <h3 className="ui-label">Salidas: por dónde puede seguir</h3>
+        {step.options.map((option, index) => (
+          <div key={index} className="space-y-3 rounded-lg border border-border p-3">
+            <label className="flex flex-col gap-2">
+              <span className="ui-label">La elige cuando…</span>
+              <textarea className="ui-field field-sizing-content" rows={2} maxLength={120} placeholder="Tiene una empresa y quiere que se lo montemos" value={option.title} onChange={(event) => set(index, event.target.value.replace(/\n/g, " "))} />
+            </label>
+            <NextSelect label="Entonces" value={option.next ?? "end"} current={step.id} steps={steps} onChoose={(choice) => onChoose(`b${index}`, choice)} />
+            <button type="button" className="ui-button w-full" aria-label={`Quitar la salida ${option.title || index + 1}`} onClick={() => onChange({ ...step, options: step.options.filter((_, i) => i !== index) })}>Quitar salida</button>
+          </div>
+        ))}
+        {step.options.length < MAX_EXITS && (
+          <button type="button" className="ui-button w-full" onClick={() => onChange({ ...step, options: [...step.options, { title: "", next: null }] })}>Añadir salida</button>
+        )}
+      </div>
+      <label className="flex flex-col gap-2">
+        <span className="ui-label">Mensajes que puede escribir como mucho</span>
+        <select className="ui-field" value={step.maxMessages} onChange={(event) => onChange({ ...step, maxMessages: Number(event.target.value) })}>
+          {Array.from({ length: 15 }, (_, index) => <option key={index} value={index + 1}>{index + 1}</option>)}
+        </select>
+      </label>
+      <NextSelect
+        label="Si no lo consigue con esos mensajes"
+        value={step.next ?? "end"}
+        current={step.id}
+        steps={steps}
+        endLabel="Te toca a ti, sin decirle nada"
+        onChoose={(choice) => onChoose("next", choice)}
+      />
+    </>
+  );
+}
+
+function MessageForm({ step, steps, onChange, onChoose }: StepFormProps<Exclude<FlowStep, AiStep>>) {
   const textId = useId();
   const buttons = readButtons(step);
   const limit = buttons.length > 0 ? MAX_TEXT_WITH_BUTTONS : MAX_TEXT;
@@ -89,7 +158,7 @@ export function StepForm({
   const waits = step.type === "question";
 
   return (
-    <div className="space-y-5">
+    <>
       {step.type === "handoff" && (
         <p className="text-sm text-muted">El bot deja de escribir a esa persona y te llega un aviso a Slack para que sigas tú desde Instagram.</p>
       )}
@@ -157,8 +226,7 @@ export function StepForm({
           )}
         </>
       )}
-      {onRemove && <button type="button" className="ui-button ui-button-danger w-full" onClick={onRemove}>Borrar esta caja</button>}
-    </div>
+    </>
   );
 }
 
@@ -168,6 +236,7 @@ function NextSelect({
   current,
   steps,
   canLink,
+  endLabel = "No pasa nada más",
   onChoose,
 }: {
   label: string;
@@ -175,6 +244,7 @@ function NextSelect({
   current: string;
   steps: FlowStep[];
   canLink?: boolean;
+  endLabel?: string;
   onChoose: (choice: Choice) => void;
 }) {
   const handoff = steps.find((step) => step.type === "handoff");
@@ -189,14 +259,15 @@ function NextSelect({
         onChange={(event) => {
           const picked = event.target.value;
           onChoose(
-            picked === "message" || picked === "handoff" || picked === "link" || picked === "end"
+            picked === "message" || picked === "ai" || picked === "handoff" || picked === "link" || picked === "end"
               ? { do: picked }
               : { do: "go", to: picked.slice(3) }
           );
         }}
       >
-        <option value="end">No pasa nada más</option>
+        <option value="end">{endLabel}</option>
         {steps.length < MAX_STEPS && <option value="message">Mandar un mensaje nuevo</option>}
+        {steps.length < MAX_STEPS && findStep(steps, current)?.type !== "ai" && <option value="ai">Que conteste la IA</option>}
         {canLink && <option value="link">Abrir un enlace</option>}
         {(handoff || steps.length < MAX_STEPS) && <option value="handoff">Te toca a ti (aviso a Slack)</option>}
         {others.length > 0 && (

@@ -300,6 +300,7 @@ select:focus-visible {
 .flow-box { --box-color: #60a5fa; border-color: color-mix(in srgb, var(--box-color) 40%, var(--ui-border)); }
 .flow-box.is-start { --box-color: var(--ui-accent); }
 .flow-box.is-person { --box-color: var(--ui-warning); }
+.flow-box.is-ai { --box-color: #c4a1ff; }
 .flow-title {
   display: flex;
   align-items: center;
