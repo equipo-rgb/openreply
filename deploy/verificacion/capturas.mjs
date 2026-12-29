@@ -63,6 +63,9 @@ await Promise.all(
     await ajustes.getByText("1. Conéctala con Claude").waitFor({ timeout: 15_000 });
     await ajustes.waitForTimeout(500);
     await ajustes.screenshot({ path: `${carpeta}/${tam}-ia-configurar.png` });
+    await ajustes.getByText("Volver a conectarla").click();
+    await ajustes.getByRole("button", { name: "Copiar Subject" }).waitFor({ timeout: 5000 });
+    await ajustes.screenshot({ path: `${carpeta}/${tam}-ia-conectar.png` });
     await ajustes.close();
     // La caja de la IA abierta y una prueba hablando con ella.
     const pagina = await dentro.newPage();
