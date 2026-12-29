@@ -56,6 +56,12 @@ export function defaults(username: string): AiSettingsInput {
   };
 }
 
+/** The notice in front of an answer, as its own sentence however it was written. */
+export function introduce(intro: string, message: string): string {
+  const notice = intro.trim();
+  return `${notice}${/[\p{L}\p{N}]$/u.test(notice) ? "." : ""} ${message}`;
+}
+
 /** Why the AI cannot be switched on yet, in the words the owner reads. */
 export function whatIsMissing(settings: AiSettings | null): string | null {
   if (!connectionOf(settings)) return "Falta conectar la IA con Claude. Se hace en la página IA.";

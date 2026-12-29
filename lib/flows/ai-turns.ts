@@ -8,7 +8,7 @@
  */
 import { Prisma, type AiTurn } from "@/app/generated/prisma/client";
 import { connectionOf } from "@/lib/ai/claude";
-import { overBudget, recordSpend, spentToday, defaults, type ModelId } from "@/lib/ai/settings";
+import { overBudget, recordSpend, spentToday, defaults, introduce, type ModelId } from "@/lib/ai/settings";
 import { NoAnswer, think, type Decision, type Line } from "@/lib/ai/think";
 import { prisma } from "@/lib/db/client";
 import { sendDirectMessage } from "@/lib/instagram/provider";
@@ -181,7 +181,7 @@ async function consider(turn: Turn, step: AiStep): Promise<{ decision: Decision;
   });
   // Once a day per person, and written by us so that it is never left out.
   if (decision.message && !recent.some((other) => other.reply))
-    decision.message = `${settings.intro || defaults(run.instagramAccount.username).intro} ${decision.message}`;
+    decision.message = introduce(settings.intro || defaults(run.instagramAccount.username).intro, decision.message);
   return { decision, autoSend: settings.autoSend };
 }
 

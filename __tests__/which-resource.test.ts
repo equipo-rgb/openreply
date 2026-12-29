@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { findProblem } from "../lib/ai/think";
+import { introduce } from "../lib/ai/settings";
 import { guess, soundsLikeTrouble, soundsMissing, type Resource } from "../lib/ai/which-resource";
 
 const resource = (automationId: string, keywords: string[], askedHoursAgo: number | null = null): Resource => ({
@@ -40,4 +41,9 @@ describe("someone says a resource never arrived", () => {
 it("knows Spanish written in a hurry", () => {
   for (const text of ["tranquilo, tengo gente empezando desde cero", "aqui nadie nace sabiendo", "dime como quieres montarlo", "cuentame algo mas"])
     expect(findProblem(text, "reply", "")).toBeNull();
+});
+
+it("keeps the notice apart from the answer", () => {
+  expect(introduce("Por aqui contesta mi IA", "Genial")).toBe("Por aqui contesta mi IA. Genial");
+  expect(introduce("Contesta mi IA!", "Genial")).toBe("Contesta mi IA! Genial");
 });

@@ -468,6 +468,26 @@ describe.skipIf(!DATABASE_URL)("the AI in a conversation, on a real Postgres", (
       expect(send.slack.mock.calls[0][0]).toContain("sigue sin llegarle");
     });
 
+    it("has a limit per person and day, and never asks again in a new go", async () => {
+      await tune({ maxPerPersonDay: 1 });
+      await complain("comenté en un video y nada");
+      answers = [{ action: "ask", resource: 0 } as Answer, { action: "other", resource: 0 } as Answer];
+      await settle();
+      await complain("da igual");
+      await settle();
+      expect((await rows())[0].status).toBe("CLOSED");
+      await complain("comenté en un video y nada");
+      await settle();
+      expect(asked).toHaveLength(2);
+      expect(sent()).toEqual([QUESTION]);
+      expect((await rows())[1].status).toBe("PERSON");
+    });
+
+    it("stops reading after a pile of messages", async () => {
+      for (let n = 0; n < 14; n += 1) expect(await complain("no me llega")).toBe(true);
+      expect((await rows())[0].said).toHaveLength(10);
+    });
+
     it("leaves payments to a person without asking the AI", async () => {
       await complain("he pagado y no me llega nada");
       expect(await settle()).toBeNull();

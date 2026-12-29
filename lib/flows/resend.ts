@@ -27,6 +27,9 @@ const REPEATED_MS = 7 * 24 * HOUR;
 /** How far back what they commented says something. */
 const LOGS_MS = 30 * 24 * HOUR;
 
+/** Beyond this, whatever else they write in one go is not read. */
+const MAX_SAID = 10;
+
 export const QUESTION = "Perdona! Que palabra pusiste en el comentario? Te lo mando en cuanto me digas";
 
 interface Incoming {
@@ -109,6 +112,7 @@ export async function openResend({ instagramAccountId, accountConnectionId, cont
         const talking = await tx.flowRun.count({ where: { ...who, status: { in: ["ACTIVE", "WAITING"] }, flow: { isActive: true } } });
         if (latest.status === "WAITING" && talking > 0) return { taken: false };
       }
+      if (readSaid(latest.said).length >= MAX_SAID) return { taken: true };
       const dueAt = latest.status === "WAITING" ? laterDue(latest) : firstDue(account.aiSettings);
       await contacted();
       return {
@@ -188,7 +192,16 @@ export async function chooseResource({
   const resources = await resourcesFor(instagramAccountId, contactId);
   const settings = await prisma.aiSettings.findUnique({ where: { instagramAccountId } });
   const connection = connectionOf(settings);
-  if (settings && connection && !overBudget(settings, await spentToday(instagramAccountId)))
+  // The same limit per person as in the conversations.
+  const today = contactId
+    ? await prisma.resend.count({ where: { instagramAccountId, contactId, createdAt: { gt: new Date(Date.now() - WINDOW_MS) } } })
+    : 0;
+  if (
+    settings &&
+    connection &&
+    today <= settings.maxPerPersonDay &&
+    !overBudget(settings, await spentToday(instagramAccountId))
+  )
     try {
       return await whichResource({
         connection,
@@ -239,7 +252,7 @@ export async function settleResend(id: string): Promise<Settled> {
     const again = await sentLately(row, choice.resource);
     status = again ? "PERSON" : "SENT";
     if (again) reason = `ya le he reenviado «${choice.resource.name}» y dice que sigue sin llegarle`;
-  } else if (choice.kind === "ask" && !row.asked) status = "ASKED";
+  } else if (choice.kind === "ask" && !row.asked && !(await askedLately(row))) status = "ASKED";
   else if (choice.kind === "other") status = row.asked ? "CLOSED" : "PASSED";
   else {
     status = "PERSON";
@@ -257,6 +270,13 @@ export async function settleResend(id: string): Promise<Settled> {
   if (status === "ASKED" && !(await ask(row, account))) await leaveToPerson(row, account, "no he podido preguntarle qué palabra puso");
   if (status === "PERSON") await leaveToPerson(row, account, reason ?? "");
   return null;
+}
+
+/** Also in an earlier go: nobody is asked the same twice in a day. */
+async function askedLately(row: Resend) {
+  const { instagramAccountId, contactId, id } = row;
+  const since = new Date(Date.now() - WINDOW_MS);
+  return (await prisma.resend.count({ where: { instagramAccountId, contactId, asked: true, id: { not: id }, createdAt: { gt: since } } })) > 0;
 }
 
 async function sentLately(row: Resend, resource: Resource) {

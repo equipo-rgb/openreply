@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { connectionOf } from "@/lib/ai/claude";
-import { defaults, overBudget, recordSpend, spentToday, whatIsMissing, type ModelId } from "@/lib/ai/settings";
+import { defaults, introduce, overBudget, recordSpend, spentToday, whatIsMissing, type ModelId } from "@/lib/ai/settings";
 import { NoAnswer, think } from "@/lib/ai/think";
 import { prisma } from "@/lib/db/client";
 import { aiStepSchema } from "@/lib/flows/definition";
@@ -52,7 +52,7 @@ export async function POST(request: NextRequest) {
       onCost: (cost) => recordSpend(account.id, cost),
     });
     if (first && decision.message)
-      decision.message = `${settings.intro || defaults(account.username).intro} ${decision.message}`;
+      decision.message = introduce(settings.intro || defaults(account.username).intro, decision.message);
     return NextResponse.json({ success: true, data: decision });
   } catch (error) {
     if (error instanceof NoAnswer) return fail(`${error.message}.`, 502);
