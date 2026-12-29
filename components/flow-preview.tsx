@@ -97,7 +97,7 @@ export default function FlowPreview({
               }`}
             >
               {line.audio && <AudioLine audio={line.audio} />}
-              {(line.text || !line.audio) && <p className={`whitespace-pre-wrap break-words px-4 py-2 ${line.audio ? "pt-0 text-xs text-muted" : ""}`}>{line.text || "…"}</p>}
+              {!line.audio && <p className="whitespace-pre-wrap break-words px-4 py-2">{line.text || "…"}</p>}
               {line.buttons?.map(({ title, link }, i) => link ? (
                 <span key={i} className="block border-t border-border px-4 py-2 text-center font-medium text-accent">
                   {title || "Botón"} <span aria-hidden="true">↗</span>

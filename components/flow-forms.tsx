@@ -121,7 +121,7 @@ const WAITS = [
 function ResourceStart({ draft, onChange }: StartProps) {
   return (
     <>
-      <p className="text-xs text-muted">Usa tus campañas tal como están: comenta la palabra, pulsa el botón, recibe el recurso y entonces empieza esta conversación. Antes no se puede: hasta que la persona pulsa, Instagram solo deja mandarle un mensaje por comentario.</p>
+      <p className="text-xs text-muted">La persona comenta, pulsa el botón, recibe el recurso y entonces empieza esta conversación. No tienes que tocar tus campañas.</p>
       <Either
         legend="Después de qué campañas"
         options={["Solo las que elija", "Todas, también las nuevas"]}
@@ -163,34 +163,46 @@ function CampaignPicker({ draft, onChange }: StartProps) {
   const chosen = new Set(draft.campaignIds);
   const shown = campaigns.filter((campaign) => campaign.isActive || chosen.has(campaign.id));
   if (shown.length === 0) return <p className="text-sm text-muted">No tienes ninguna campaña activa en esta cuenta.</p>;
+  const usable = shown.filter((campaign) => campaign.canTalk || chosen.has(campaign.id));
+  const others = shown.filter((campaign) => !usable.includes(campaign));
   return (
-    <ul className="max-h-64 divide-y divide-border overflow-y-auto rounded-lg border border-border" aria-label="Campañas">
-      {shown.map((campaign) => (
-        <li key={campaign.id}>
-          <label className="flex min-h-11 cursor-pointer items-start gap-3 px-3 py-2 text-sm">
-            <input
-              type="checkbox"
-              className="mt-1 accent-[var(--ui-accent)]"
-              checked={chosen.has(campaign.id)}
-              disabled={!campaign.canTalk && !chosen.has(campaign.id)}
-              onChange={(event) =>
-                onChange({
-                  campaignIds: event.target.checked
-                    ? [...draft.campaignIds, campaign.id]
-                    : draft.campaignIds.filter((id) => id !== campaign.id),
-                })
-              }
-            />
-            <span className="min-w-0 break-words">
-              {campaign.name}
-              <span className="block text-xs text-muted">
-                {!campaign.canTalk ? "No puede: manda el enlace sin botón de entrada" : campaign.isActive ? campaign.keywords.join(", ") || "Cualquier palabra" : "Apagada"}
-              </span>
-            </span>
-          </label>
-        </li>
-      ))}
-    </ul>
+    <div className="space-y-3">
+      {usable.length > 0 && (
+        <ul className="max-h-64 divide-y divide-border overflow-y-auto rounded-lg border border-border" aria-label="Campañas">
+          {usable.map((campaign) => (
+            <li key={campaign.id}>
+              <label className="flex min-h-11 cursor-pointer items-start gap-3 px-3 py-2 text-sm">
+                <input
+                  type="checkbox"
+                  className="mt-1 accent-[var(--ui-accent)]"
+                  checked={chosen.has(campaign.id)}
+                  onChange={(event) =>
+                    onChange({
+                      campaignIds: event.target.checked
+                        ? [...draft.campaignIds, campaign.id]
+                        : draft.campaignIds.filter((id) => id !== campaign.id),
+                    })
+                  }
+                />
+                <span className="min-w-0 break-words">
+                  {campaign.name}
+                  <span className="block text-xs text-muted">
+                    {!campaign.canTalk ? "Ya no puede: le falta el botón de entrada" : !campaign.isActive ? "Apagada" : campaign.keywords.length > 0 ? `Palabra: ${campaign.keywords.join(", ")}` : "Cualquier palabra"}
+                  </span>
+                </span>
+              </label>
+            </li>
+          ))}
+        </ul>
+      )}
+      {others.length > 0 && (
+        <details className="text-xs text-muted">
+          <summary className="min-h-9 cursor-pointer py-2">{others.length === 1 ? "Hay 1 campaña que no vale" : `Hay ${others.length} campañas que no valen`}. ¿Por qué?</summary>
+          <p>Mandan el enlace directo, y ahí Instagram no deja escribir nada más. Ponles un primer mensaje con botón y saldrán en la lista.</p>
+          <p className="mt-2 break-words">{others.map((campaign) => campaign.name).join(", ")}</p>
+        </details>
+      )}
+    </div>
   );
 }
 

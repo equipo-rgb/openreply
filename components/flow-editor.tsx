@@ -8,7 +8,7 @@ import FlowCanvas, { START } from "@/components/flow-canvas";
 import { StartForm, StepForm } from "@/components/flow-forms";
 import FlowPreview, { NEW_TRIAL, type Trial } from "@/components/flow-preview";
 import { findStep, reachableIds, type FlowStep, type FlowTrigger } from "@/lib/flows/definition";
-import { choose, removeStep, startAt, stepName, type Choice, type Output } from "@/lib/flows/edit";
+import { choose, describeStart, removeStep, startAt, stepName, type Choice, type Output } from "@/lib/flows/edit";
 import { simulate } from "@/lib/flows/simulate";
 
 export interface FlowDraft {
@@ -132,7 +132,9 @@ export default function FlowEditor({
     setSaving(true);
     setError(null);
     try {
-      const { instagramAccountId, ...content } = draft;
+      // Nobody should be stopped by a name: how it begins says enough.
+      const name = draft.name.trim() || describeStart(draft).slice(0, 100);
+      const { instagramAccountId, ...content } = { ...draft, name };
       const response = await fetch(flowId ? `/api/flows/${flowId}` : "/api/flows", {
         method: flowId ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
@@ -143,6 +145,7 @@ export default function FlowEditor({
         setError(payload.error === "Forbidden" ? "Tu usuario no puede cambiar conversaciones." : payload.error);
         return;
       }
+      setDraft((current) => ({ ...current, name: current.name.trim() || name }));
       setDirty(false);
       if (flowId) setSaved(payload.clashes);
       else router.push(`/flows/${payload.data.id}`);
@@ -201,7 +204,7 @@ export default function FlowEditor({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
-        <input className="ui-field min-w-40 flex-1 text-base font-medium" aria-label="Nombre de la conversación" value={draft.name} maxLength={100} placeholder="Ponle un nombre" onChange={(event) => change({ name: event.target.value })} />
+        <input className="ui-field min-w-40 flex-1 text-base font-medium" aria-label="Nombre de la conversación" value={draft.name} maxLength={100} placeholder="Nombre (si no pones, se lo ponemos)" onChange={(event) => change({ name: event.target.value })} />
         {toolbar}
         {people && wide && <button type="button" className="ui-button" aria-pressed={panel === "people"} onClick={() => setPanel(panel === "people" ? null : "people")}>Personas</button>}
         {wide ? (

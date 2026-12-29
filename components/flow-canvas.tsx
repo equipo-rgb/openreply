@@ -438,8 +438,9 @@ function StepBox({ id, selected }: NodeProps) {
       <div className="p-3">
         <div className="space-y-2 text-sm">
           {audio && audio.id && <p className="rounded-xl bg-accent/15 px-3 py-2 font-medium text-accent">▶ <span className="ui-tabular">{formatSeconds(audio.seconds)}</span></p>}
-          {(step.text || (step.type !== "handoff" && !audio?.id)) && (
-            <p className={`line-clamp-6 whitespace-pre-wrap break-words rounded-xl bg-surface-hover px-3 py-2 ${step.text ? "" : "text-muted"}`}>{step.text.replaceAll("{username}", "(su usuario)") || (step.type === "ai" ? "Toca para decirle qué tiene que conseguir" : audio ? "Toca para grabar el audio" : "Toca para escribir el mensaje")}</p>
+          {audio?.id && step.text && <p className="line-clamp-3 break-words px-1 text-xs text-muted">Nota para ti: {step.text}</p>}
+          {!audio?.id && (step.text || step.type !== "handoff") && (
+            <p className={`line-clamp-6 whitespace-pre-wrap break-words rounded-xl bg-surface-hover px-3 py-2 ${step.text ? "" : "text-muted"}`}>{(audio ? "" : step.text.replaceAll("{username}", "(su usuario)")) || (step.type === "ai" ? "Toca para decirle qué tiene que conseguir" : audio ? "Falta grabarlo. Toca aquí" : "Toca para escribir el mensaje")}</p>
           )}
           {step.type === "ai" && buttons.length > 0 && <p className="text-xs text-muted">La IA elige una de estas salidas:</p>}
           {buttons.map((button, index) => (
@@ -456,7 +457,7 @@ function StepBox({ id, selected }: NodeProps) {
             {step.type === "ai" ? "Añadir salida" : "Añadir botón"}
           </button>
         )}
-        {problem && <p className="mt-2 rounded-lg bg-warning/10 px-3 py-2 text-xs text-warning">{problem}</p>}
+        {problem && (!audio || audio.id) && <p className="mt-2 rounded-lg bg-warning/10 px-3 py-2 text-xs text-warning">{problem}</p>}
         {lost && <p className="mt-2 rounded-lg bg-warning/10 px-3 py-2 text-xs text-warning">Ninguna flecha llega aquí</p>}
       </div>
       {step.type !== "handoff" && (
