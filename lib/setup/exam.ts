@@ -26,20 +26,23 @@ export async function sit(steps: FlowStep[], opening: string, test: ExamCase, de
   const pending = [...test.says];
   const said: string[] = [];
   const decisions: Decision[] = [];
+  /** The way out taken each time, by its name in the box that was talking. */
+  const exits: string[] = [];
   let preview = simulate(steps, said, decisions, test.person);
   while (preview.thinking || (preview.waiting && pending.length > 0)) {
-    if (preview.thinking) decisions.push(await decide(preview.thinking, asConversation(opening, preview.lines)));
-    else said.push(pending.shift()!);
+    if (preview.thinking) {
+      const decision = await decide(preview.thinking, asConversation(opening, preview.lines));
+      decisions.push(decision);
+      if (decision.action === "exit") exits.push(preview.thinking.options[decision.exit ?? -1]?.title ?? "");
+    } else said.push(pending.shift()!);
     preview = simulate(steps, said, decisions, test.person);
   }
-  return { name: test.name, lines: preview.lines, ...mark(steps, test, decisions, preview.lines) };
+  return { name: test.name, lines: preview.lines, ...mark(test, decisions, exits, preview.lines) };
 }
 
-export function mark(steps: FlowStep[], { expect }: ExamCase, decisions: Decision[], lines: PreviewLine[]): Pick<Result, "failures" | "remarks"> {
+function mark({ expect }: ExamCase, decisions: Decision[], exits: string[], lines: PreviewLine[]): Pick<Result, "failures" | "remarks"> {
   const failures: string[] = [];
   const last = decisions.at(-1);
-  const boxes = steps.filter((step) => step.type === "ai");
-  const exits = decisions.flatMap((decision) => (decision.action === "exit" ? boxes.map((box) => box.options[decision.exit ?? -1]?.title ?? "") : []));
   const ended = last?.action === "person" ? "person" : exits.at(-1);
   if (expect.ends !== undefined && (expect.ends === "person" ? ended !== "person" : !exits.some((title) => normalize(title) === normalize(expect.ends!))))
     failures.push(`Tenía que acabar en «${expect.ends}» y ${last ? `ha hecho ${last.action}${ended ? ` («${ended}»)` : ""}` : "no ha hablado"}`);

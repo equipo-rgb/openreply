@@ -45,6 +45,16 @@ describe("the exam", () => {
     expect(result.failures).toHaveLength(7);
     expect(result.remarks).toHaveLength(3);
   });
+  it("tells the ways out of one box from those of another", async () => {
+    const boxes: FlowStep[] = [
+      { id: "uno", type: "ai", text: "Averigua qué busca", options: [{ title: "Quiere aprender", next: "dos" }], maxMessages: 4, ask: [], next: null },
+      { id: "dos", type: "ai", text: "Invítale", options: [{ title: "Se apunta", next: "yo" }, { title: "Ahora no", next: "yo" }], maxMessages: 4, ask: [], next: null },
+      STEPS[2],
+    ];
+    const answers = [says({ action: "exit", exit: 0, message: "" }), says({ action: "exit", exit: 1, message: "" })];
+    const { failures } = await sit(boxes, "EMPEZAR", examCaseSchema.parse({ name: "x", says: [], expect: { ends: "Se apunta" } }), async () => answers.shift()!);
+    expect(failures).toEqual([expect.stringContaining("«Ahora no»")]);
+  });
   it("ends when a person takes over", async () => {
     const result = await attend([says({ action: "person", message: "esto te lo miro yo" })], { says: ["hola?"], expect: { ends: "person" } });
     expect(result.failures).toEqual([]);
