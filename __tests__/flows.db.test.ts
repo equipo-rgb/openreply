@@ -77,7 +77,7 @@ describe.skipIf(!DATABASE_URL)("conversation flows on a real Postgres", () => {
     await sql.query(`SET search_path TO "${schema}"`);
     for (const dir of readdirSync(MIGRATIONS, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort())
       await sql.query(readFileSync(path.join(MIGRATIONS, dir, "migration.sql"), "utf8"));
-    state.db = new PrismaClient({ adapter: new PrismaPg({ connectionString: DATABASE_URL }, { schema }) });
+    state.db = new PrismaClient({ adapter: new PrismaPg({ connectionString: DATABASE_URL, options: `-c search_path="${schema}"` }, { schema }) });
     await state.db.user.create({ data: { id: "u1", email: "prueba@ejemplo.test" } });
     await state.db.workspace.create({ data: { id: "w1", name: "Prueba", ownerId: "u1" } });
     await state.db.instagramAccount.create({ data: { id: "a1", workspaceId: "w1", instagramId: "ig", username: "cuentaprueba", accessToken: "x" } });

@@ -114,7 +114,7 @@ await Promise.all(
     if (tam === "escritorio") {
       await nueva.locator(".react-flow__node-step").first().click();
       await nueva.locator("aside select").last().selectOption("audio");
-    } else await nueva.getByLabel(/^(Si escribe otra cosa|Cuando conteste|Después de este mensaje)$/).first().selectOption("audio");
+    } else await nueva.getByLabel(/^(Si escribe otra cosa|Cuando conteste|Después de este mensaje)/).first().selectOption("audio");
     await nueva.getByRole("button", { name: "Grabar", exact: true }).scrollIntoViewIfNeeded();
     await foto("audio-vacio");
     await nueva.getByRole("button", { name: "Grabar", exact: true }).click();
