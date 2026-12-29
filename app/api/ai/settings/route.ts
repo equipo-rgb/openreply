@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { checkConnection, connectionOf, ensureIdentity, identityOf, readIds } from "@/lib/ai/claude";
-import { defaults, saveSettingsSchema, spentToday, whatIsMissing } from "@/lib/ai/settings";
+import { readerKeyOf } from "@/lib/ai/openrouter";
+import { defaults, saveSettingsSchema, usedToday, whatIsMissing } from "@/lib/ai/settings";
 import { prisma } from "@/lib/db/client";
 import { firstProblem } from "@/lib/flows/store";
 import { canManageWorkspace, getCurrentWorkspaceContext } from "@/lib/workspace-access";
@@ -11,9 +12,9 @@ export const dynamic = "force-dynamic";
 const fail = (error: string, status: number) => NextResponse.json({ success: false, error }, { status });
 
 async function describeAccount(account: { id: string; username: string }) {
-  const [saved, spent] = await Promise.all([
+  const [saved, used] = await Promise.all([
     prisma.aiSettings.findUnique({ where: { instagramAccountId: account.id } }),
-    spentToday(account.id),
+    usedToday(account.id),
   ]);
   const start = defaults(account.username);
   const settings = saved
@@ -24,7 +25,13 @@ async function describeAccount(account: { id: string; username: string }) {
     settings,
     connected: connectionOf(saved) !== null,
     identity: identityOf(account.id),
-    spentCents: spent / 10_000,
+    spentCents: (used?.costMicros ?? 0) / 10_000,
+    reader: {
+      connected: readerKeyOf(saved) !== null,
+      reads: used?.reads ?? 0,
+      settled: used?.settled ?? 0,
+      spentCents: (used?.readMicros ?? 0) / 10_000,
+    },
     missing: whatIsMissing(saved),
   };
 }

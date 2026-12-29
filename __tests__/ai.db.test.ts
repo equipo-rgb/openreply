@@ -10,8 +10,9 @@ import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { Client } from "pg";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { PrismaClient } from "../app/generated/prisma/client";
+import { encryptToken } from "../lib/meta/oauth";
 
 const DATABASE_URL = process.env.TEST_DATABASE_URL;
 const MIGRATIONS = path.join(__dirname, "..", "prisma", "migrations");
@@ -319,6 +320,113 @@ describe.skipIf(!DATABASE_URL)("the AI in a conversation, on a real Postgres", (
     const over = await run();
     expect(over.status).toBe("HUMAN");
     expect(readAnswers(over.answers).at(-1)?.saveAs).toBe("Motivo");
+  });
+
+  describe("with the first reader in front", () => {
+    const original = globalThis.fetch;
+    let reads: Array<{ choice: string; sure?: number; tells?: number } | null> = [];
+    let read = 0;
+    beforeEach(async () => {
+      reads = [];
+      read = 0;
+      await tune({ openrouterKey: encryptToken("sk-or-v1-de-prueba") });
+      vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (!String(input instanceof Request ? input.url : input).startsWith("https://openrouter.ai/")) return original(input, init);
+        read += 1;
+        const next = reads.shift();
+        if (next === null) return new Response("{}", { status: 503 });
+        const { choice, sure = 0.98, tells = 0 } = next ?? { choice: "conversar" };
+        return Response.json({
+          usage: { cost: 0.00005 },
+          answers: {
+            accion: { type: "choice", choice, probabilities: { [choice]: sure } },
+            pregunta: { type: "noul", noul: 0 }, cuenta: { type: "noul", noul: tells }, engano: { type: "noul", noul: 0 },
+            interes: { type: "score", probabilities: { "0": 0, "1": 0.1, "2": 0.9 } },
+          },
+        });
+      });
+    });
+    afterEach(() => void vi.unstubAllGlobals());
+    const usage = () => state.db.aiUsage.findFirstOrThrow();
+
+    it("sends on whoever just picks a way, without a word from Claude", async () => {
+      await write("empezar");
+      await due();
+      expect(asked).toHaveLength(1);
+      reads = [{ choice: "camino_1" }];
+      await write("la de aprender");
+      await due();
+      expect(asked).toHaveLength(1);
+      expect(sent()).toHaveLength(1);
+      expect(send.links).toHaveBeenCalledOnce();
+      expect((await run()).status).toBe("DONE");
+      expect((await turns())[1]).toMatchObject({ status: "SENT", action: "exit", reason: expect.stringContaining("primera lectura") });
+      expect(await usage()).toMatchObject({ calls: 1, reads: 2, settled: 1, readMicros: 100 });
+    });
+
+    it("says goodbye with the owner's words to whoever asks for a person", async () => {
+      reads = [{ choice: "conversar" }, { choice: "persona" }];
+      await write("empezar");
+      await due();
+      await write("quiero hablar con una persona");
+      await due();
+      expect(asked).toHaveLength(1);
+      expect(sent().at(-1)).toBe("Te leo");
+      expect(sent()).toHaveLength(2);
+      expect((await run()).status).toBe("HUMAN");
+    });
+
+    it("keeps quiet with whoever insults, and is still there afterwards", async () => {
+      reads = [{ choice: "conversar" }, { choice: "callar" }];
+      await write("empezar");
+      await due();
+      await write("vete por ahi");
+      await due();
+      expect(sent()).toHaveLength(1);
+      expect((await turns())[1]).toMatchObject({ status: "SILENT" });
+      await write("perdona, quiero aprender");
+      await due();
+      expect(asked).toHaveLength(2);
+      expect(sent()).toHaveLength(2);
+    });
+
+    it("leaves it to Claude when it doubts, fails or they have told something", async () => {
+      await write("empezar");
+      await due();
+      await state.db.flowRun.updateMany({ where: { contactId: person }, data: { steps: [{ ...STEPS[0], maxMessages: 10 }, STEPS[1], STEPS[2]] } });
+      for (const doubt of [{ choice: "camino_1", sure: 0.5 }, null, { choice: "camino_1", tells: 0.9 }]) {
+        reads = [doubt];
+        const before = asked.length;
+        await write("no se");
+        await due();
+        expect(asked).toHaveLength(before + 1);
+      }
+      expect(read).toBe(4);
+      expect((await usage()).settled).toBe(0);
+    });
+
+    it("carries on alone when the day's money for Claude is gone", async () => {
+      await write("empezar");
+      await due();
+      await tune({ dailyBudgetCents: 0 });
+      reads = [{ choice: "camino_1", sure: 0.8, tells: 0.9 }];
+      await write("quiero aprender, soy profe");
+      await due();
+      expect(asked).toHaveLength(1);
+      expect(send.links).toHaveBeenCalledOnce();
+      expect((await run()).status).toBe("DONE");
+    });
+
+    it("waits for a yes before it moves anyone when answers have to be approved", async () => {
+      await write("empezar");
+      await due();
+      await tune({ autoSend: false });
+      reads = [{ choice: "camino_1" }];
+      await write("la de aprender");
+      await due();
+      expect(send.links).not.toHaveBeenCalled();
+      expect((await turns()).at(-1)).toMatchObject({ status: "REVIEW", action: "exit", exit: 0 });
+    });
   });
 
   it("tries again when Claude fails, and gives up on the last try or a refusal", async () => {

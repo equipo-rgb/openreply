@@ -22,7 +22,7 @@ async function main() {
     console.log((await mount(plan, { write: flags.includes("--guardar"), live: flags.includes("--en-marcha") })).join("\n"));
     return;
   }
-  const { results, costMicros } = await takeExam(plan);
+  const { results, costMicros, reads } = await takeExam(plan);
   if (flags.includes("--json")) console.log(JSON.stringify(results));
   else
     for (const { name, lines, failures, remarks } of results) {
@@ -33,6 +33,8 @@ async function main() {
     }
   const passed = results.filter((result) => result.failures.length === 0).length;
   console.error(`\n${passed} de ${results.length} bien. Ha costado ${(costMicros / 1_000_000).toFixed(3)} dólares`);
+  if (reads.read > 0)
+    console.error(`Jev ha leído ${reads.read} mensajes por ${(reads.costMicros / 1_000_000).toFixed(4)} dólares y ha resuelto ${reads.settled} sin Claude`);
   if (passed < results.length) process.exitCode = 1;
 }
 

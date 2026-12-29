@@ -84,6 +84,29 @@ async function claude(req, url, cuerpo) {
   }];
 }
 
+// Jev falso: solo está seguro con unas palabras concretas, y con el resto
+// duda para que conteste Claude.
+let lecturas = 0;
+function jev(req, url, cuerpo) {
+  const { code, code_verifier, state, provider } = JSON.parse(cuerpo);
+  if (url.pathname === "/openrouter.ai/api/v1/auth/keys")
+    return code === "codigo_bueno" && code_verifier?.length > 40 ? [200, { key: "sk-or-v1-de-prueba" }] : [403, { error: { message: "Invalid code" } }];
+  if (req.headers.authorization !== "Bearer sk-or-v1-de-prueba" || provider?.zdr !== true) return [401, { error: { message: "User not found." } }];
+  lecturas += 1;
+  const dicho = state.ultimo_mensaje;
+  const elige = /me apunto/.test(dicho) ? "camino_1" : /con una persona/.test(dicho) ? "persona" : /tonto/.test(dicho) ? "callar" : null;
+  const accion = elige ?? "conversar";
+  return [200, {
+    model: "typesafe/jev-1.16",
+    usage: { input_tokens: 1400, cost: 0.00003 },
+    answers: {
+      accion: { type: "choice", choice: accion, probabilities: { [accion]: elige ? 0.98 : 0.6 } },
+      pregunta: { type: "noul", noul: 0.02 }, cuenta: { type: "noul", noul: 0.02 }, engano: { type: "noul", noul: 0.01 },
+      interes: { type: "score", probabilities: { 0: 0.1, 1: 0.2, 2: 0.7 } },
+    },
+  }];
+}
+
 createServer(async (req, res) => {
   const url = new URL(req.url, "http://falso");
   const cuerpo = await leer(req);
@@ -92,7 +115,7 @@ createServer(async (req, res) => {
     res.end(JSON.stringify(dato));
   };
 
-  if (url.pathname === "/__log") return json(200, { llamadas, salidas, pases, pistas });
+  if (url.pathname === "/__log") return json(200, { llamadas, salidas, pases, pistas, lecturas });
   if (url.pathname === "/__vaciar") {
     llamadas = [];
     return json(200, {});
@@ -111,6 +134,7 @@ createServer(async (req, res) => {
   }
 
   if (url.pathname.startsWith("/claude/")) return json(...(await claude(req, url, cuerpo)));
+  if (url.pathname.startsWith("/openrouter.ai/")) return json(...jev(req, url, cuerpo));
 
   // Un audio de mentira es lo que se dice en él, y el Whisper falso lo repite.
   if (url.pathname.startsWith("/lookaside.fbsbx.com/")) {

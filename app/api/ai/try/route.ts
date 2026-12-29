@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { connectionOf } from "@/lib/ai/claude";
-import { defaults, introduce, overBudget, recordSpend, spentToday, whatIsMissing, type ModelId } from "@/lib/ai/settings";
-import { NoAnswer, think } from "@/lib/ai/think";
+import { decideNext } from "@/lib/ai/decide";
+import { readerKeyOf } from "@/lib/ai/openrouter";
+import { defaults, introduce, overBudget, recordReading, recordSpend, spentToday, whatIsMissing, type ModelId } from "@/lib/ai/settings";
+import { NoAnswer } from "@/lib/ai/think";
 import { prisma } from "@/lib/db/client";
 import { aiStepSchema } from "@/lib/flows/definition";
 import { firstProblem } from "@/lib/flows/store";
@@ -41,7 +43,10 @@ export async function POST(request: NextRequest) {
   if (overBudget(settings, await spentToday(account.id)))
     return fail("Hoy ya se ha llegado al gasto máximo. Súbelo en la página IA o prueba mañana.", 409);
   try {
-    const decision = await think({
+    const { decision } = await decideNext({
+      readerKey: readerKeyOf(settings),
+      claudeCanAfford: true,
+      onRead: (cost, settled) => recordReading(account.id, cost, settled),
       connection,
       username: account.username,
       knowledge: { ...settings, model: settings.model as ModelId },

@@ -2,8 +2,9 @@
 
 /** What the AI knows, how far it can go and the answers it wants to give. */
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import AiQuestions from "@/components/ai-questions";
+import AiReader, { ReaderNotice } from "@/components/ai-reader";
 import type { Question } from "@/lib/ai/questions";
 import type { AiSettingsInput, ModelId } from "@/lib/ai/settings";
 import type { Line } from "@/lib/ai/think";
@@ -14,6 +15,7 @@ interface AccountAi {
   connected: boolean;
   identity: { issuer: string; subject: string; audience: string };
   spentCents: number;
+  reader: { connected: boolean; reads: number; settled: number; spentCents: number };
   missing: string | null;
 }
 interface Pending {
@@ -99,6 +101,7 @@ export default function AiPage() {
           </button>
         ))}
       </div>
+      <Suspense><ReaderNotice /></Suspense>
       {error && <p role="alert" className="rounded-xl border border-error/30 bg-error/10 p-4 text-sm">{error}</p>}
 
       {shown === "approve" && (
@@ -145,6 +148,7 @@ export default function AiPage() {
             key={current.account.id}
             data={current}
             edits={edits[current.account.id] ?? {}}
+            onReader={() => void loadAccounts()}
             onEdits={(part) => setEdits((all) => ({ ...all, [current.account.id]: { ...all[current.account.id], ...part } }))}
             onSaved={(updated, stored) => {
               setAccounts((list) => list?.map((other) => (other.account.id === updated.account.id ? updated : other)) ?? null);
@@ -263,9 +267,12 @@ function AccountForm({
   data,
   edits,
   onEdits,
+  onReader,
   onSaved,
 }: {
   data: AccountAi;
+  /** The first reader was connected or taken away. */
+  onReader: () => void;
   edits: Partial<AiSettingsInput>;
   onEdits: (part: Partial<AiSettingsInput>) => void;
   onSaved: (data: AccountAi, stored: Partial<AiSettingsInput>) => void;
@@ -414,6 +421,8 @@ function AccountForm({
         </ul>
         <TryResend account={data.account.id} />
       </section>
+
+      <AiReader account={data.account.id} reader={{ ...data.reader, spent: dollars(data.reader.spentCents) }} onChange={onReader} />
 
       <div className="sticky bottom-3 flex flex-wrap items-center gap-3 rounded-xl border border-border-hover bg-[var(--ui-elevated)] p-3 shadow-2xl">
         <button type="button" className="ui-button ui-button-primary" disabled={busy || !dirty} aria-busy={busy} onClick={() => void send({ settings: edits }, "Guardado.")}>{dirty ? "Guardar cambios" : "Guardado"}</button>

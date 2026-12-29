@@ -71,11 +71,11 @@ export function whatIsMissing(settings: AiSettings | null): string | null {
 
 const today = () => new Date().toISOString().slice(0, 10);
 
+export const usedToday = (instagramAccountId: string) =>
+  prisma.aiUsage.findUnique({ where: { instagramAccountId_day: { instagramAccountId, day: today() } } });
+
 export async function spentToday(instagramAccountId: string): Promise<number> {
-  const row = await prisma.aiUsage.findUnique({
-    where: { instagramAccountId_day: { instagramAccountId, day: today() } },
-  });
-  return row?.costMicros ?? 0;
+  return (await usedToday(instagramAccountId))?.costMicros ?? 0;
 }
 
 export async function recordSpend(instagramAccountId: string, costMicros: number) {
@@ -84,6 +84,22 @@ export async function recordSpend(instagramAccountId: string, costMicros: number
     where: { instagramAccountId_day: { instagramAccountId, day } },
     create: { instagramAccountId, day, calls: 1, costMicros },
     update: { calls: { increment: 1 }, costMicros: { increment: costMicros } },
+  });
+}
+
+/** What the first reader took. It counts towards the day like everything else. */
+export async function recordReading(instagramAccountId: string, costMicros: number, settled: boolean) {
+  const day = today();
+  const more = { costMicros, reads: 1, readMicros: costMicros, settled: settled ? 1 : 0 };
+  await prisma.aiUsage.upsert({
+    where: { instagramAccountId_day: { instagramAccountId, day } },
+    create: { instagramAccountId, day, ...more },
+    update: {
+      costMicros: { increment: more.costMicros },
+      reads: { increment: 1 },
+      readMicros: { increment: more.readMicros },
+      settled: { increment: more.settled },
+    },
   });
 }
 

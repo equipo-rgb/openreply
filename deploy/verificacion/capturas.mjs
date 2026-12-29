@@ -76,6 +76,26 @@ await Promise.all(
     await reenvio.getByRole("button", { name: "Ver qué haría" }).click();
     await reenvio.getByText("Le mandaría el mensaje de tu campaña «").waitFor({ timeout: 15_000 });
     await reenvio.screenshot({ path: `${carpeta}/${tam}-reenvio.png` });
+    const jev = ajustes.locator("section", { hasText: "5. Gastar menos con Jev" }).last();
+    if (await jev.count()) {
+      await jev.screenshot({ path: `${carpeta}/${tam}-jev-conectado.png` });
+      // Como se ve antes de conectarlo, sin tocar los datos.
+      const sinJev = await dentro.newPage();
+      await sinJev.setViewportSize({ width: viewport.width, height: 3200 });
+      await sinJev.route("**/api/ai/settings", async (ruta) => {
+        const respuesta = await ruta.fetch();
+        const cuerpo = await respuesta.json();
+        for (const cuenta of cuerpo.data ?? []) cuenta.reader = { connected: false, reads: 0, settled: 0, spentCents: 0 };
+        await ruta.fulfill({ response: respuesta, json: cuerpo });
+      });
+      await sinJev.goto(`${BASE}/ai?lector=no`, { waitUntil: "load" });
+      await sinJev.getByRole("button", { name: "Configurar" }).click({ timeout: 15_000 });
+      const boton = sinJev.locator("section", { hasText: "5. Gastar menos con Jev" }).last();
+      await boton.getByRole("button", { name: "Conectar con OpenRouter" }).waitFor({ timeout: 15_000 });
+      await boton.screenshot({ path: `${carpeta}/${tam}-jev-sin-conectar.png` });
+      await sinJev.screenshot({ path: `${carpeta}/${tam}-jev-aviso.png` });
+      await sinJev.close();
+    }
     await ajustes.getByText("Volver a conectarla").click();
     await ajustes.getByRole("button", { name: "Copiar Claim de sujeto (sub)" }).waitFor({ timeout: 5000 });
     await ajustes.screenshot({ path: `${carpeta}/${tam}-ia-conectar.png` });

@@ -8,9 +8,11 @@
  */
 import { Prisma, type AiTurn } from "@/app/generated/prisma/client";
 import { connectionOf } from "@/lib/ai/claude";
+import { decideNext } from "@/lib/ai/decide";
+import { readerKeyOf } from "@/lib/ai/openrouter";
 import { sameQuestion } from "@/lib/ai/questions";
-import { overBudget, recordSpend, spentToday, defaults, introduce, type ModelId } from "@/lib/ai/settings";
-import { NoAnswer, think, type Decision, type Line } from "@/lib/ai/think";
+import { overBudget, recordReading, recordSpend, spentToday, defaults, introduce, type ModelId } from "@/lib/ai/settings";
+import { NoAnswer, type Decision, type Line } from "@/lib/ai/think";
 import { prisma } from "@/lib/db/client";
 import { sendDirectMessage } from "@/lib/instagram/provider";
 import { avisarPropuestas } from "@/lib/vigilancia/conversaciones";
@@ -194,8 +196,6 @@ async function consider(turn: Turn, step: AiStep): Promise<{ decision: Decision;
   const settings = await prisma.aiSettings.findUnique({ where: { instagramAccountId } });
   const connection = connectionOf(settings);
   if (!settings || !connection) throw new NoAnswer("La IA no está conectada con Claude", true);
-  if (overBudget(settings, await spentToday(instagramAccountId)))
-    throw new NoAnswer("Se ha llegado al gasto máximo de hoy", true);
 
   const done = { status: { in: ["SENT" as const, "SILENT" as const] }, action: { not: null } };
   const inBox = await prisma.aiTurn.count({ where: { runId: run.id, stepId: step.id, ...done } });
@@ -212,7 +212,10 @@ async function consider(turn: Turn, step: AiStep): Promise<{ decision: Decision;
     orderBy: { createdAt: "asc" },
     select: { answers: true },
   });
-  const decision = await think({
+  const { decision, silent } = await decideNext({
+    readerKey: readerKeyOf(settings),
+    claudeCanAfford: !overBudget(settings, await spentToday(instagramAccountId)),
+    onRead: (cost, settled) => recordReading(instagramAccountId, cost, settled),
     connection,
     username: run.instagramAccount.username,
     knowledge: { ...settings, model: settings.model as ModelId },
@@ -224,8 +227,11 @@ async function consider(turn: Turn, step: AiStep): Promise<{ decision: Decision;
     person: run.contactName,
     onCost: (cost) => recordSpend(instagramAccountId, cost),
   });
+  // Nobody wrote anything for them: they are told goodbye with the owner's words.
+  if (silent && decision.action === "person" && settings.autoSend)
+    decision.message = farewell(parseSteps(run.steps) ?? [], run.contactName);
   // Once a day per person, and written by us so that it is never left out.
-  if (decision.message && !recent.some((other) => other.reply))
+  if (decision.message && !silent && !recent.some((other) => other.reply))
     decision.message = introduce(settings.intro || defaults(run.instagramAccount.username).intro, decision.message);
   return { decision, autoSend: settings.autoSend };
 }

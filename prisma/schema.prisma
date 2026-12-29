@@ -683,6 +683,8 @@ model AiSettings {
   dailyBudgetCents   Int      @default(100)
   /// Sends a campaign's resource again to whoever says it never arrived.
   resend             Boolean  @default(false)
+  /// Opens the first reader (Jev, in OpenRouter). Encrypted like the Instagram tokens.
+  openrouterKey      String?
   updatedAt          DateTime @updatedAt
 
   instagramAccount InstagramAccount @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
@@ -705,6 +707,11 @@ model AiUsage {
   day                String
   calls              Int    @default(0)
   costMicros         Int    @default(0)
+  /// Of all that, what the first reader took: its readings and what they cost.
+  reads              Int    @default(0)
+  readMicros         Int    @default(0)
+  /// Messages it settled without Claude.
+  settled            Int    @default(0)
 
   instagramAccount InstagramAccount @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
 

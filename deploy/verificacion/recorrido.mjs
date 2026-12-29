@@ -476,6 +476,52 @@ async function inteligencia(e) {
   await q(`update "AiSettings" set "autoSend"=false`);
   ok("guarda lo que no sabe contestar, lo aprende con la respuesta y cuenta los resultados de la conversación");
 
+  // Jev delante: se conecta con un botón, sin claves, y quita trabajo a Claude.
+  const lector = async () => (await web("/api/ai/settings")).data[0].reader;
+  assert.deepEqual(await lector(), { connected: false, reads: 0, settled: 0, spentCents: 0 });
+  assert.equal((await falso("/__log")).lecturas, 0, "sin conectar no se le llama");
+  assert.equal((await fetch(`${BASE}/api/ai/openrouter`, { method: "POST", redirect: "manual" })).status, 401);
+  const sesion = "authjs.session-token=sesion-de-prueba";
+  const ida = async () => {
+    const r = await fetch(`${BASE}/api/ai/openrouter`, { method: "POST", headers: { cookie: sesion, "content-type": "application/json" }, body: JSON.stringify({ account: "a1" }) });
+    const galleta = r.headers.get("set-cookie");
+    assert.match(galleta, /HttpOnly/i);
+    const destinoJev = new URL((await r.json()).data.url);
+    assert.equal(destinoJev.origin, "https://openrouter.ai");
+    return { state: destinoJev.searchParams.get("state"), galleta: galleta.split(";")[0] };
+  };
+  const vuelta = async (code, { state, galleta }) =>
+    (await fetch(`${BASE}/api/ai/openrouter/callback?${new URLSearchParams({ code, state })}`, { redirect: "manual", headers: { cookie: `${sesion}; ${galleta}` } })).headers.get("location");
+  const viaje = await ida();
+  assert.match(await vuelta("codigo_bueno", { ...viaje, state: "de-otro" }), /lector=no$/);
+  assert.match(await vuelta("codigo_malo", viaje), /lector=no$/);
+  assert.equal((await lector()).connected, false);
+  assert.match(await vuelta("codigo_bueno", viaje), /\/ai\?lector=ok$/);
+  assert.ok(!(await q(`select "openrouterKey" k from "AiSettings" where "openrouterKey" is not null`))[0].k.includes("sk-or"), "se guarda cifrada");
+  assert.ok(!JSON.stringify(await web("/api/ai/settings")).includes("openrouterKey"), "la clave no sale por la web");
+  await q(`update "AiSettings" set "autoSend"=true,"minDelaySeconds"=1,"maxDelaySeconds"=1`);
+  const llamadasClaude = async () => (await q(`select coalesce(sum(calls),0)::int n from "AiUsage"`))[0].n;
+  for (const [persona, dice, estado, ultimo] of [
+    ["persona_je1", "vale, me apunto", "DONE", "Aquí tienes las mentorías"],
+    ["persona_je2", "quiero hablar con una persona", "HUMAN", "En un rato te contestamos"],
+    ["persona_je3", "eres tonto", "WAITING", null],
+  ]) {
+    await escribir(persona, "hablamos", `je_a_${persona}`);
+    const turnosHechos = async () => (await q(`select count(*)::int n from "AiTurn" where "contactId"=$1 and status in ('SENT','SILENT')`, [persona]))[0].n;
+    await hasta(async () => (await turnosHechos()) === 1, `saludo de Claude a ${persona}`, 30_000);
+    const claudeAntes = await llamadasClaude();
+    await falso("/__vaciar");
+    await escribir(persona, dice, `je_b_${persona}`);
+    await hasta(async () => (await turnosHechos()) === 2, `Jev resuelve «${dice}»`, 30_000);
+    await hasta(async () => (await q(`select status s from "FlowRun" where "contactId"=$1`, [persona]))[0].s === estado, `${dice}: ${estado}`);
+    assert.equal(await llamadasClaude(), claudeAntes, `«${dice}» no gasta Claude`);
+    assert.deepEqual(await textos(), ultimo ? [ultimo] : []);
+  }
+  const cuentas = await lector();
+  assert.ok(cuentas.connected && cuentas.settled === 3 && cuentas.reads >= 6 && cuentas.spentCents < 1, JSON.stringify(cuentas));
+  await q(`update "AiSettings" set "autoSend"=false`);
+  ok("Jev se conecta con un botón, lee antes que Claude y resuelve lo claro sin gastarlo; lo demás sigue igual");
+
   // Algo que ver en las capturas: una respuesta pendiente de aprobar.
   await q(`update "AiSettings" set "minDelaySeconds"=1,"maxDelaySeconds"=1`);
   await escribir("persona_ia4", "hablamos", "ia_10");

@@ -3,9 +3,11 @@
  * Claude and without sending anything, and checks what it does in each.
  */
 import { connectionOf } from "@/lib/ai/claude";
+import { decideNext } from "@/lib/ai/decide";
+import { readerKeyOf } from "@/lib/ai/openrouter";
 import { defaults, introduce, type ModelId } from "@/lib/ai/settings";
-import { NoAnswer, think, type Decision } from "@/lib/ai/think";
-import { normalize, openingLine, type FlowStep } from "@/lib/flows/definition";
+import { NoAnswer, type Decision } from "@/lib/ai/think";
+import { farewell, normalize, openingLine, type FlowStep } from "@/lib/flows/definition";
 import { createFlowSchema, firstProblem } from "@/lib/flows/store";
 import { asConversation, simulate, type PreviewLine } from "@/lib/flows/simulate";
 import { findAccount, PlanProblem, type ExamCase, type Plan } from "./plan";
@@ -69,7 +71,14 @@ function mark({ expect }: ExamCase, decisions: Decision[], exits: string[], line
 /** How many talk to Claude at the same time. */
 const AT_ONCE = 4;
 
-export async function takeExam(plan: Plan): Promise<{ results: Result[]; costMicros: number }> {
+/** What the first reader did, to know what it is worth. */
+export interface Reads {
+  read: number;
+  settled: number;
+  costMicros: number;
+}
+
+export async function takeExam(plan: Plan): Promise<{ results: Result[]; costMicros: number; reads: Reads }> {
   const account = await findAccount(plan.account);
   const connection = connectionOf(account.aiSettings);
   if (!connection) throw new PlanProblem(`La IA de @${account.username} todavía no está conectada con Claude`);
@@ -80,6 +89,8 @@ export async function takeExam(plan: Plan): Promise<{ results: Result[]; costMic
     return parsed.data;
   });
   let costMicros = 0;
+  const reads: Reads = { read: 0, settled: 0, costMicros: 0 };
+  const readerKey = readerKeyOf(account.aiSettings);
   const run = async (test: ExamCase): Promise<Result> => {
     const conversation = test.conversation ? conversations.find((one) => one.name === test.conversation) : conversations[0];
     if (!conversation) throw new PlanProblem(`El caso «${test.name}» no tiene conversación en el plan`);
@@ -87,7 +98,15 @@ export async function takeExam(plan: Plan): Promise<{ results: Result[]; costMic
     let spoken = false;
     try {
       return await sit(steps, openingLine(conversation.trigger, test.opening, conversation.keywords), test, async (step, lines) => {
-        const decision = await think({
+        const { decision, silent } = await decideNext({
+          readerKey,
+          claudeCanAfford: true,
+          onRead: async (cost, settled) => {
+            costMicros += cost;
+            reads.read += 1;
+            reads.costMicros += cost;
+            if (settled) reads.settled += 1;
+          },
           connection,
           username: account.username,
           knowledge: { ...settings, model: settings.model as ModelId },
@@ -100,7 +119,8 @@ export async function takeExam(plan: Plan): Promise<{ results: Result[]; costMic
             costMicros += cost;
           },
         });
-        if (!spoken && decision.message) decision.message = introduce(settings.intro, decision.message);
+        if (silent && decision.action === "person") decision.message = farewell(steps, test.person);
+        if (!spoken && !silent && decision.message) decision.message = introduce(settings.intro, decision.message);
         spoken ||= decision.message !== "";
         return decision;
       });
@@ -116,6 +136,6 @@ export async function takeExam(plan: Plan): Promise<{ results: Result[]; costMic
       for (let next = queue.shift(); next; next = queue.shift()) results[next[0]] = await run(next[1]);
     })
   );
-  return { results, costMicros };
+  return { results, costMicros, reads };
 }
 
