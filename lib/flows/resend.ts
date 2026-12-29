@@ -1,5 +1,6 @@
 /**
- * «Comenté y no me llega nada»: finds the campaign and sends it again.
+ * «Comenté y no me llega nada», or «me pasas la guía?»: finds the campaign and
+ * sends it, again if they had it already.
  *
  * It waits a little, so that everything they write is read together. What goes
  * out is the campaign itself, through the same code that answers comments and
@@ -10,7 +11,7 @@ import type { Resend } from "@/app/generated/prisma/client";
 import { connectionOf } from "@/lib/ai/claude";
 import { overBudget, recordSpend, spentToday } from "@/lib/ai/settings";
 import { NoAnswer } from "@/lib/ai/think";
-import { guess, questionFor, soundsLikeTrouble, soundsMissing, whichResource, type Choice, type Resource } from "@/lib/ai/which-resource";
+import { guess, questionFor, soundsLikeTrouble, wantsResource, whichResource, type Choice, type Resource } from "@/lib/ai/which-resource";
 import { releaseWorkspaceDMReservation, reserveWorkspaceDMSend } from "@/lib/billing/usage";
 import { prisma } from "@/lib/db/client";
 import { createInstagramContext, resolveRecipientName, sendDirectMessage } from "@/lib/instagram/provider";
@@ -90,7 +91,7 @@ export async function openResend({ instagramAccountId, accountConnectionId, cont
 
     const latest = rows.at(0);
     const fresh = latest !== undefined && now.getTime() - latest.updatedAt.getTime() < WINDOW_MS;
-    const missing = soundsMissing(text);
+    const missing = wantsResource(text);
     const said = { id: inputId, text: text.trim().slice(0, 2000), at: now.toISOString() };
     // Someone has already been told about this person.
     if (missing && latest?.status === "PERSON" && fresh) return { taken: true };

@@ -114,8 +114,13 @@ export async function handleAiTurn({ turnId, lastAttempt }: { turnId: string; la
 
   // Saying nothing needs nobody's approval, and leaving it to a person already
   // reaches them as a notice: then the goodbye is the one they wrote, if any.
+  // On the way to another box its words are only a courtesy: that box has its own.
   let review = !autoSend || decision.warning !== null;
   if (decision.action === "silence") review = false;
+  if (decision.action === "exit" && autoSend && review) {
+    decision = { ...decision, message: "", warning: null };
+    review = false;
+  }
   if (decision.action === "person" && review) {
     const goodbye = autoSend ? farewell(parseSteps(turn.run.steps) ?? [], turn.run.contactName) : "";
     decision = { ...decision, message: goodbye, warning: null };

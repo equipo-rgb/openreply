@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { soundsMissing } from "@/lib/ai/which-resource";
+import { wantsResource } from "@/lib/ai/which-resource";
 import { prisma } from "@/lib/db/client";
 import { chooseResource } from "@/lib/flows/resend";
 import { firstProblem } from "@/lib/flows/store";
@@ -28,14 +28,14 @@ export async function POST(request: NextRequest) {
   });
   if (!account) return fail("Esa cuenta de Instagram no está en este espacio", 404);
   const { text } = parsed.data;
-  const choice = soundsMissing(text)
+  const choice = wantsResource(text)
     ? await chooseResource({ instagramAccountId: account.id, contactId: null, said: [text], asked: false })
     : ({ kind: "other" } as const);
   const result = {
-    send: () => `Le mando otra vez «${choice.kind === "send" ? choice.resource.name : ""}».`,
+    send: () => `Le mando «${choice.kind === "send" ? choice.resource.name : ""}».`,
     ask: () => `Le pregunto: «${choice.kind === "ask" ? choice.question : ""}».`,
     person: () => "No le contesto y te aviso a ti por Slack.",
-    other: () => "No hago nada: no parece alguien a quien no le ha llegado un recurso.",
+    other: () => "No hago nada: no parece que le falte un recurso ni que pida uno.",
   }[choice.kind]();
   return NextResponse.json({ success: true, data: { kind: choice.kind, result } });
 }

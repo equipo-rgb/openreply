@@ -74,7 +74,7 @@ await Promise.all(
     const reenvio = ajustes.locator("section", { hasText: "4. Si a alguien no le llega un recurso" }).last();
     await reenvio.getByLabel("Pruébalo, no se manda nada").fill("comenté DUO y no me llega nada");
     await reenvio.getByRole("button", { name: "Ver qué haría" }).click();
-    await reenvio.getByText("Le mando otra vez").waitFor({ timeout: 15_000 });
+    await reenvio.getByText("Le mando «").waitFor({ timeout: 15_000 });
     await reenvio.screenshot({ path: `${carpeta}/${tam}-reenvio.png` });
     await ajustes.getByText("Volver a conectarla").click();
     await ajustes.getByRole("button", { name: "Copiar Claim de sujeto (sub)" }).waitFor({ timeout: 5000 });

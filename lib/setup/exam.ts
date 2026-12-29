@@ -55,7 +55,7 @@ export function mark(steps: FlowStep[], { expect }: ExamCase, decisions: Decisio
   for (const pattern of expect.always) if (!written.some((text) => new RegExp(pattern, "iu").test(text))) failures.push(`No ha dicho lo que debía: ${pattern}`);
 
   const remarks = decisions.flatMap(({ action, message, warning }) => [
-    ...(warning && action !== "person" ? [`Esperaría tu visto bueno (${warning}): ${message}`] : []),
+    ...(warning && action === "reply" ? [`Esperaría tu visto bueno (${warning}): ${message}`] : []),
     ...(/[¡¿]/.test(message) ? [`Lleva signos de apertura: ${message}`] : []),
     ...((message.match(/\?/g)?.length ?? 0) > 1 ? [`Hace más de una pregunta: ${message}`] : []),
     ...(message.length > 320 ? [`Es largo (${message.length} letras): ${message}`] : []),

@@ -63,9 +63,10 @@ export function simulate(
         }
         const decision = decided.shift();
         if (!decision) return stop({ thinking: box });
-        // Leaving it to a person never waits for approval: it goes with their own words.
-        const held = decision.action === "person" && decision.warning !== null;
-        const message = held ? farewell(steps, username) : decision.message;
+        // Only an answer waits for approval. The rest goes on without the AI's own words.
+        const held = decision.action !== "reply" && decision.warning !== null;
+        const goodbye = decision.action === "person" ? farewell(steps, username) : "";
+        const message = held ? goodbye : decision.message;
         if (message) lines.push({ from: "account", text: message });
         const { learned, unknown, interest } = decision;
         if (learned.length > 0) note(`Apunta: ${learned.map(({ name, value }) => `${name}, ${value}`).join(" · ")}`);

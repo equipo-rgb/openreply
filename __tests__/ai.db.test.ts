@@ -456,6 +456,15 @@ describe.skipIf(!DATABASE_URL)("the AI in a conversation, on a real Postgres", (
     await state.db.flow.delete({ where: { id: "f9" } });
   });
 
+  it("never waits for approval just to go through the door", async () => {
+    await write("empezar");
+    answers = [{ action: "exit", exit: 1, message: "Son 99 euros, va" }];
+    await due();
+    expect((await turns()).at(-1)).toMatchObject({ status: "SENT", reply: null, warning: null });
+    expect(JSON.stringify(sent())).not.toContain("99");
+    expect((await run()).status).not.toBe("WAITING");
+  });
+
   it("tells the AI there is a photo, and nobody else", async () => {
     expect(await showPhoto()).toBe(false);
     await write("empezar");

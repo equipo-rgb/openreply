@@ -387,12 +387,12 @@ function AccountForm({
       </section>
 
       <section className="panel space-y-5 rounded-xl p-5">
-        <h2 className="text-base font-medium">4. Si a alguien no le llega un recurso</h2>
+        <h2 className="text-base font-medium">4. Si a alguien no le llega un recurso o te lo pide</h2>
         <label className={`flex min-h-11 cursor-pointer items-start gap-3 rounded-lg border px-4 py-3 text-sm ${settings.resend ? "border-accent bg-accent/5" : "border-border"}`}>
           <input type="checkbox" className="mt-1 accent-[var(--ui-accent)]" checked={settings.resend} onChange={(event) => set({ resend: event.target.checked })} />
           <span>
-            <span className="font-medium">Mandárselo otra vez sin que yo haga nada</span>
-            <span className="mt-1 block text-xs text-muted">Cuando te escriben «comenté y no me llega nada», busca la campaña y le manda su mensaje tal como lo escribiste. Si pide seguirte, también lo pide aquí.</span>
+            <span className="font-medium">Mandárselo sin que yo haga nada</span>
+            <span className="mt-1 block text-xs text-muted">Cuando te escriben «comenté y no me llega nada» o «me pasas la guía?», busca la campaña y le manda su mensaje tal como lo escribiste. Si pide seguirte, también lo pide aquí.</span>
           </span>
         </label>
         <ul className="list-disc space-y-1 pl-5 text-sm text-muted">

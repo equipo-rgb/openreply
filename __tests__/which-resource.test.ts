@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { findProblem } from "../lib/ai/think";
 import { introduce } from "../lib/ai/settings";
-import { guess, soundsLikeTrouble, soundsMissing, type Resource } from "../lib/ai/which-resource";
+import { guess, soundsLikeTrouble, wantsResource, type Resource } from "../lib/ai/which-resource";
 
 const resource = (automationId: string, keywords: string[], askedHoursAgo: number | null = null): Resource => ({
   automationId, name: automationId, keywords, message: "", askedHoursAgo,
@@ -12,12 +12,13 @@ describe("someone says a resource never arrived", () => {
     "comenté DUO y no me llega nada", "Hola! comente en tu video y nada", "no me ha llegado el enlace", "No lo he recibido",
     "sigo esperando el recurso", "el link no funciona", "el enlace no se abre", "no me lo habéis enviado", "todavía nada",
     "no me va el enlace", "nunca me llegó", "donde está la guía?", "I didn't get the link",
-  ])("recognises «%s»", (text) => expect(soundsMissing(text)).toBe(true));
+    "me puedes pasar la guia de los duos que salia en tu reel?", "Quiero el recurso", "me mandas el PDF del vídeo?", "dame la plantilla", "me pasas los prompts que usas?",
+  ])("recognises «%s»", (text) => expect(wantsResource(text)).toBe(true));
 
   it.each([
     "hola que tal", "gracias, ya me llegó", "quedamos mañana?", "no va a poder ser", "duo", "no me mandes más mensajes",
-    "cuando es la mentoria?", "me encanta tu contenido",
-  ])("ignores «%s»", (text) => expect(soundsMissing(text)).toBe(false));
+    "cuando es la mentoria?", "me encanta tu contenido", "quiero aprender a usar claude", "que guia mas buena", "quiero hacer mejores prompts",
+  ])("ignores «%s»", (text) => expect(wantsResource(text)).toBe(false));
 
   it("notices payments", () => {
     expect(soundsLikeTrouble("he pagado y no me llega")).toBe(true);
