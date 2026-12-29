@@ -81,10 +81,12 @@ así que la versión anterior sigue funcionando sobre la misma base.
   puede quitar: el artículo 50 del reglamento europeo de IA obliga desde el 2 de
   agosto de 2026.
 - **Visto bueno.** De fábrica cada respuesta espera en `/ai`. Aunque se active que
-  conteste sola, se quedan esperando las que lleven enlaces, teléfonos, cuentas,
-  cantidades, plazos o promesas que no estén en lo que se le ha contado, y las que no
-  estén en español (`findProblem` en `lib/ai/think.ts`). El filtro reduce el riesgo,
-  no lo elimina: no entiende el sentido de una frase.
+  conteste sola, siempre esperan las que lleven enlaces, teléfonos o cuentas
+  desconocidas, las que no parezcan español y cualquier frase con dinero, números o
+  promesas que no esté escrita igual, palabra por palabra, en lo que se le ha contado
+  (`findProblem` en `lib/ai/think.ts`). Para que pueda hablar sola de un precio hay que
+  escribirle la frase completa, por ejemplo «La mentoría del domingo es gratis.». El
+  filtro reduce el riesgo, no lo elimina: funciona con listas de palabras.
 - **Topes.** Mensajes por caja, mensajes por persona al día y gasto diario por cuenta,
   en céntimos de dólar. Al llegar a uno, o si Claude falla, la conversación sale por
   la flecha «si no lo consigue» o pasa a una persona. Con varias respuestas a la vez el

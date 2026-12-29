@@ -54,7 +54,7 @@ describe("what the AI may say", () => {
     expect(findProblem("Entra en desarrollosconia.com", "reply", "")).toContain("enlace");
     expect(findProblem("Escribe a hola@ejemplo.test", "reply", "")).toContain("enlace");
     expect(findProblem("Son 500 euros", "reply", knowledge.about)).toContain("500");
-    expect(findProblem("Cuesta 1200€ y dura 4 semanas", "reply", knowledge.about)).toBeNull();
+    expect(findProblem("Claro. El curso cuesta 1.200 € y dura 4 semanas. ¿Te encaja?", "reply", knowledge.about)).toBeNull();
     expect(findProblem("Tengo 2 preguntas para ti", "reply", "")).toBeNull();
     expect(findProblem("No, no hace falta saber programar. ¿A qué te dedicas?", "reply", "")).toBeNull();
   });
@@ -70,17 +70,24 @@ describe("what the AI may say", () => {
     expect(findProblem("", "reply", "")).not.toBeNull();
     expect(findProblem("", "exit", "")).toBeNull();
   });
-  it("lets a promise out only in the owner's own words", () => {
-    const told = "La mentoría del domingo es gratis. El curso no tiene descuento.";
+  it("lets figures and promises out only in the owner's own words", () => {
+    const told = "La mentoría del domingo es gratis. ¿El curso es gratis?\nNo. Es gratis. El curso dura treinta y dos semanas. Vale 500 pesos mexicanos.";
     expect(findProblem("¡Claro! La mentoría del domingo es gratis. ¿Te apuntas?", "reply", told)).toBeNull();
-    expect(findProblem("El curso es gratis", "reply", told)).toContain("Promete");
-    expect(findProblem("El curso tiene descuento", "reply", told)).toContain("Promete");
+    for (const message of ["El curso es gratis.", "Es gratis.", "El curso dura dos semanas.", "Vale 500 pesos.", "El curso dura 32 semanas."])
+      expect(findProblem(message, "reply", told)).toContain("no son tuyas");
+    expect(findProblem("El curso cuesta 150 €", "reply", "El curso cuesta 1,50 €")).not.toBeNull();
+    expect(findProblem("El curso cuesta 200 €", "reply", "El curso cuesta 1.200 €")).not.toBeNull();
   });
-  it("compares amounts by what they are worth", () => {
-    for (const same of ["Cuesta 1.200 €", "Cuesta 1,200 euros", "Cuesta 1200,00€"]) expect(findProblem(same, "reply", "Vale 1200€")).toBeNull();
-    expect(findProblem("Cuesta 150€", "reply", "Vale 1,50€")).toContain("150");
-    expect(findProblem("Cuesta 1,50€", "reply", "Vale 150€")).toContain("1,50");
-    expect(findProblem("Sí, hoy te hago un 20%", "reply", "Vale 20€")).toContain("20%");
+  it.each(["gra\u034ftis", "gra\ufe0ftis", "gra\u200btis", "gr\u0336atis"])("sees through characters nobody sees: %j", (word) => {
+    expect(findProblem(`Te lo doy ${word}`, "reply", "")).toContain("no son tuyas");
+  });
+  it.each(["Full access", "Você pode ter o dinheiro de volta", "Ti ridiamo il tutto se non ti piace", "On vous rend tout"])(
+    "leaves other languages to a person: «%s»",
+    (message) => expect(findProblem(message, "reply", "")).toContain("español")
+  );
+  it.each(["Genial, cuéntame más", "¿Y a qué te dedicas?", "Vale, te paso esto", "Genial, te leemos", "Te contestan ellos", "Va",
+    "Eso es justo lo que vemos en la comunidad 🙌🏽 ¿Has probado ya alguna herramienta?"])("lets normal talk through: «%s»", (message) => {
+    expect(findProblem(message, "reply", "")).toBeNull();
   });
   it("turns an exit that does not exist into a person, and tags into known ones", () => {
     expect(check({ ...answer, action: "exit", exit: 9 }, box, [], knowledge)).toMatchObject({ action: "person", exit: null });
