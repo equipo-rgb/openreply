@@ -31,6 +31,7 @@ await Promise.all(
     const lista = [
       ...Object.entries(PANTALLAS).map(([n, r]) => [dentro, n, r]),
       [fuera, "acceso", "/login"], [fuera, "correo", "/verify-request"], [fuera, "portada", "/"],
+      [fuera, "privacidad", "/privacy"], [fuera, "borrar-datos", "/data-deletion"],
     ];
     for (const [contexto, nombre, ruta] of lista) {
       const pagina = await contexto.newPage();

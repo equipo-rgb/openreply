@@ -522,6 +522,15 @@ async function inteligencia(e) {
   await q(`update "AiSettings" set "autoSend"=false`);
   ok("Jev se conecta con un botón, lee antes que Claude y resuelve lo claro sin gastarlo; lo demás sigue igual");
 
+  // Lo que ve cualquiera, y Meta: quién responde de los datos y que hay una IA.
+  for (const [ruta, dice] of [["/privacy", /inteligencia artificial/], ["/data-deletion", /un mes/]]) {
+    const pagina = await (await fetch(`${BASE}${ruta}`)).text();
+    assert.match(pagina, dice, ruta);
+    assert.ok(pagina.includes("mailto:datos@ejemplo.test"), `${ruta}: el correo de quien lo instala`);
+  }
+  assert.ok((await (await fetch(`${BASE}/privacy`)).text()).includes("Empresa de Prueba, S.L."));
+  ok("las páginas de privacidad salen en español, con los datos de quien lo instala");
+
   // Algo que ver en las capturas: una respuesta pendiente de aprobar.
   await q(`update "AiSettings" set "minDelaySeconds"=1,"maxDelaySeconds"=1`);
   await escribir("persona_ia4", "hablamos", "ia_10");

@@ -107,6 +107,7 @@ jobs:
           export META_FALSO_URL=http://127.0.0.1:4999
           export ANTHROPIC_BASE_URL=http://127.0.0.1:4999/claude
           carga="--import $raiz/nueva/deploy/verificacion/meta-falso-preload.mjs"
+          export LEGAL_OWNER="Empresa de Prueba, S.L." LEGAL_EMAIL=datos@ejemplo.test
           PENDING_NEXT_REEL_EXPIRY_HOURS=168 NODE_OPTIONS="$carga" setsid npm run start > $raiz/web-$2.log 2>&1 &
           echo $! > $raiz/web.pid
           # El worker de producción solo tiene estas variables: con más, la

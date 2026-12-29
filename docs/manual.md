@@ -205,8 +205,9 @@ Le pasa a cualquier herramienta, también a las de pago:
 - La IA tiene orden de no apuntar nada de salud, religión, política ni vida íntima.
 - Si alguien pide que borres lo suyo, hay que hacerlo. Hoy no hay un botón para eso: se borra en la
   base de datos, con ayuda técnica.
-- Ten publicada tu política de privacidad: el sistema trae una página en `/privacy` que debes
-  revisar y adaptar a tu caso.
+- El sistema trae dos páginas públicas, `/privacy` y `/data-deletion`. Rellena `LEGAL_OWNER`,
+  `LEGAL_EMAIL` y, si la tienes, `LEGAL_POLICY_URL` para que salgan con tus datos. Léelas antes de
+  encender la IA y que las revise quien te lleve lo legal: cuentan qué se guarda y quién lo lee.
 
 ## 12. De dónde sale
 
