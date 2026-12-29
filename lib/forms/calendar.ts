@@ -50,13 +50,15 @@ function refOf({ metadata, responses }: Notice["payload"]): string | null {
   return typeof found === "string" && found ? found : null;
 }
 
+/** Moving a call makes another booking, which remembers the one before. */
+const bookingsOf = ({ uid, rescheduleUid }: Notice["payload"]) => (rescheduleUid ? [uid, rescheduleUid] : [uid]);
+
 async function findOwner(formId: string, { payload }: Notice) {
   const mine = { formId, status: "READY" as const };
   const ref = refOf(payload);
   const byRef = ref && (await prisma.leadResponse.findFirst({ where: { ...mine, id: ref } }));
   if (byRef) return byRef;
-  const uids = [payload.uid, payload.rescheduleUid].filter((uid): uid is string => Boolean(uid));
-  const byBooking = await prisma.leadResponse.findFirst({ where: { ...mine, bookingId: { in: uids } } });
+  const byBooking = await prisma.leadResponse.findFirst({ where: { ...mine, bookingId: { in: bookingsOf(payload) } } });
   if (byBooking) return byBooking;
   const emails = (payload.attendees ?? []).map(({ email }) => email?.toLowerCase()).filter(Boolean);
   if (emails.length === 0) return null;
@@ -81,8 +83,15 @@ export async function takeNotice(formId: string, body: string, signature: string
   }
   const bookedFor = new Date(startTime);
   const booked = await prisma.leadResponse.updateMany({
-    // Told twice about the same call: nothing new. An empty one never counts as different by itself.
-    where: { id: response.id, OR: [{ bookingId: null }, { bookingId: { not: uid } }, { bookedFor: null }, { bookedFor: { not: bookedFor } }] },
+    where: {
+      id: response.id,
+      AND: [
+        // A plan gets passed around: whoever books from someone else's does not take their call away.
+        { OR: [{ bookedFor: null }, { bookedFor: { lt: new Date() } }, { bookingId: { in: bookingsOf(notice.payload) } }] },
+        // Told twice about the same call: nothing new. An empty one never counts as different by itself.
+        { OR: [{ bookingId: null }, { bookingId: { not: uid } }, { bookedFor: null }, { bookedFor: { not: bookedFor } }] },
+      ],
+    },
     data: { bookingId: uid, bookedFor, cancelledAt: null },
   });
   if (booked.count === 0) return true;

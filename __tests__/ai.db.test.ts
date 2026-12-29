@@ -900,6 +900,9 @@ describe.skipIf(!DATABASE_URL)("the AI in a conversation, on a real Postgres", (
       expect(send.slack.mock.calls[0][0]).toMatch(/Laura Gil.*martes, 8 de enero/);
       expect((await readLead(token))!.next).toMatchObject({ bookedFor: "2030-01-08T10:00:00.000Z" });
       expect((await state.db.flowContact.findFirstOrThrow({ where: { contactId: person } })).tags).toContain("Llamada reservada");
+      // A friend books from the same plan: the first call stays.
+      await notice("BOOKING_CREATED", { uid: "u9", startTime: "2030-02-01T10:00:00Z", metadata: { ref: id } });
+      expect((await mine()).bookingId).toBe("u1");
       // Moved: another booking that remembers the old one, which is also cancelled.
       await notice("BOOKING_RESCHEDULED", { uid: "u2", rescheduleUid: "u1", startTime: "2030-01-09T10:00:00Z" });
       await notice("BOOKING_CANCELLED", at("2030-01-08T10:00:00Z"));
