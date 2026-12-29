@@ -164,7 +164,7 @@ function Copy({ label, value }: { label: string; value: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-      <span className="w-24 text-xs text-muted">{label}</span>
+      <span className="w-36 text-xs text-muted">{label}</span>
       <code className="min-w-0 flex-1 basis-48 select-all break-all rounded-lg bg-surface-hover px-3 py-2 text-xs">{value}</code>
       <button type="button" className="ui-button" aria-label={`Copiar ${label}`} onClick={() => void navigator.clipboard.writeText(value).then(() => setCopied(true), () => {})}>{copied ? "Copiado" : "Copiar"}</button>
     </div>
@@ -237,16 +237,15 @@ function AccountForm({ data, onSaved }: { data: AccountAi; onSaved: (data: Accou
           <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium">{data.connected ? "Volver a conectarla" : "Cómo se hace, son 3 pasos"}</summary>
           <ol className="list-decimal space-y-5 pl-5 text-sm">
             <li>
-              Abre <a className="font-medium text-accent underline" href="https://platform.claude.com/keys/workload-identity" target="_blank" rel="noreferrer">los permisos de Claude</a>, pulsa «Connect workload» y elige «Custom OIDC». Esa página está en inglés: los nombres los verás tal cual.
+              Abre <a className="font-medium text-accent underline" href="https://platform.claude.com/keys/workload-identity" target="_blank" rel="noreferrer">los permisos de Claude</a>, pulsa «Conectar carga de trabajo» y elige «Custom OIDC». En «Nombre» pon lo que quieras, por ejemplo openreply, y marca la casilla del final.
             </li>
             <li className="space-y-3">
-              <p>Copia allí estos tres datos, cada uno en su casilla.</p>
-              <Copy label="Issuer URL" value={data.identity.issuer} />
-              <Copy label="Subject" value={data.identity.subject} />
-              <Copy label="Audience" value={data.identity.audience} />
+              <p>Copia allí estos dos datos, cada uno en su casilla. En «Espacios de trabajo» elige el tuyo y deja lo demás como está.</p>
+              <Copy label="Emisor" value={data.identity.issuer} />
+              <Copy label="Claim de sujeto (sub)" value={data.identity.subject} />
             </li>
             <li className="space-y-3">
-              <p>Al terminar, copia dos códigos y pégalos aquí juntos, da igual el orden: el del permiso, que empieza por fdrl_, y el de tu organización, que es largo y con guiones. Si copias algo de más, no pasa nada.</p>
+              <p>En el último paso, «Probar», sale un cuadro con código. Cópialo entero y pégalo aquí: OpenReply encuentra solo lo que necesita.</p>
               <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); void send({ connect: pasted }, "Conectada: Claude ya deja entrar a OpenReply."); }}>
                 <textarea className="ui-field min-h-24" rows={3} maxLength={5000} aria-label="Lo que te ha dado Claude" placeholder={"fdrl_…\n1a2b3c4d-…"} value={pasted} onChange={(event) => setPasted(event.target.value)} />
                 <button className="ui-button ui-button-primary" disabled={busy || !pasted.trim()}>Conectar</button>

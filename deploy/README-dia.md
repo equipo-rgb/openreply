@@ -75,8 +75,8 @@ así que la versión anterior sigue funcionando sobre la misma base.
   OpenReply firma una nota de cinco minutos, Claude comprueba la firma con la clave
   pública de `/.well-known/jwks.json` y devuelve un pase temporal que se renueva solo.
   - Un administrador de la organización da el permiso una vez en la consola de Claude
-    (Connect workload, Custom OIDC) con los tres datos que enseña `/ai`, y lo puede
-    retirar allí. El «Subject» es distinto para cada cuenta de Instagram y tiene que
+    (Conectar carga de trabajo, Custom OIDC) con los datos que enseña `/ai`, y lo puede
+    retirar allí. Basta el ámbito `workspace:inference`. El sujeto es distinto para cada cuenta de Instagram y tiene que
     copiarse entero: es lo que impide que otra cuenta use ese permiso.
   - `NEXTAUTH_URL` tiene que ser la dirección pública con https, la misma en `web` y en
     `worker`. Si cambia, hay que volver a conectar.
