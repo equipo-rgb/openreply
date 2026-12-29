@@ -9,6 +9,8 @@ import { foldDiacritics } from "@/lib/utils/keyword-matcher";
 
 export const MAX_STEPS = 20;
 export const MAX_OPTIONS = 3;
+/** Ways out of an AI box, besides handing over to a person. */
+export const MAX_EXITS = 4;
 /** Instagram cuts a message with buttons at 640 characters. */
 export const MAX_TEXT_WITH_BUTTONS = 640;
 /** Instagram counts bytes here, and an accent or an emoji takes several. */
@@ -26,10 +28,13 @@ const url = z
   .refine((value) => value.startsWith("https://"), "Los enlaces tienen que empezar por https://");
 /** Where its box sits on the canvas, once someone has moved it. */
 const at = z.object({ x: z.number(), y: z.number() }).optional();
+/** Put on everyone who gets to the box. */
+const tag = z.string().trim().max(30, "Las etiquetas tienen como mucho 30 letras").optional();
 
 const messageStep = z.object({
   id: z.string().regex(/^[A-Za-z0-9_-]{1,40}$/),
   at,
+  tag,
   type: z.literal("message"),
   text: z.string().trim().min(1, "Hay un mensaje vacío").max(MAX_TEXT),
   links: z.array(z.object({ title, url })).max(MAX_OPTIONS).default([]),
@@ -39,6 +44,7 @@ const messageStep = z.object({
 const questionStep = z.object({
   id: messageStep.shape.id,
   at,
+  tag,
   type: z.literal("question"),
   text: z.string().trim().min(1, "Hay una pregunta vacía").max(MAX_TEXT),
   /** Name the answer is stored under, for the people list. */
@@ -52,19 +58,40 @@ const questionStep = z.object({
 const handoffStep = z.object({
   id: messageStep.shape.id,
   at,
+  tag,
   type: z.literal("handoff"),
   /** Optional goodbye before a person takes over. */
   text: z.string().trim().max(MAX_TEXT).default(""),
+});
+
+/** The AI talks here until it finds which way the person should go. */
+const aiStep = z.object({
+  id: messageStep.shape.id,
+  at,
+  tag,
+  type: z.literal("ai"),
+  /** What it has to achieve. It is never sent. */
+  text: z.string().trim().min(1, "Falta decirle a la IA qué tiene que conseguir").max(1500),
+  options: z
+    .array(z.object({ title: z.string().trim().min(1, "Falta el nombre de una salida de la IA").max(120), next }))
+    .max(MAX_EXITS)
+    .default([]),
+  maxMessages: z.number().int().min(1).max(15).default(6),
+  /** Where it goes when it does not get there. Without it, to a person. */
+  next,
 });
 
 export const flowStepSchema = z.discriminatedUnion("type", [
   messageStep,
   questionStep,
   handoffStep,
+  aiStep,
 ]);
+export { aiStep as aiStepSchema };
 
 export type FlowStep = z.infer<typeof flowStepSchema>;
 export type QuestionStep = Extract<FlowStep, { type: "question" }>;
+export type AiStep = Extract<FlowStep, { type: "ai" }>;
 
 /** Steps that follow without waiting for the person. */
 function automaticNext(step: FlowStep) {
@@ -75,9 +102,9 @@ export function nextIds(step: FlowStep): string[] {
   const all =
     step.type === "message"
       ? [step.next]
-      : step.type === "question"
-        ? [...step.options.map((option) => option.next), step.next]
-        : [];
+      : step.type === "handoff"
+        ? []
+        : [...step.options.map((option) => option.next), step.next];
   return all.filter((id): id is string => id !== null);
 }
 
@@ -110,6 +137,12 @@ export const flowStepsSchema = z
       const n = index + 1;
       if (nextIds(step).some((id) => !byId.has(id)))
         problem(index, `El paso ${n} lleva a un paso que ya no existe`);
+      if (step.type === "ai") {
+        const names = step.options.map((option) => normalize(option.title));
+        if (new Set(names).size !== names.length)
+          problem(index, `El paso ${n} tiene dos salidas iguales`);
+        return;
+      }
       const buttons =
         step.type === "message" ? step.links.length : step.type === "question" ? step.options.length : 0;
       const longest = renderFlowText(step.text, LONGEST_NAME);

@@ -11,6 +11,8 @@ import {
   getDMQueue,
   getRedisConnection,
   MESSAGE_JOB_NAME,
+  AI_TURN_JOB_NAME,
+  type AiTurnJob,
   POSTBACK_JOB_NAME,
   FOLLOWUP_JOB_NAME,
   type DmQueueJob,
@@ -64,6 +66,7 @@ import { TRACKED_LINK_ORDER } from "@/lib/tracking/link-order";
 import { hashRecipientId } from "@/lib/tracking/server";
 
 import { ZernioApiError } from "@/lib/zernio/client";
+import { handleAiTurn } from "@/lib/flows/ai-turns";
 import { handleFlowMessage, handleFlowTap } from "@/lib/flows/run";
 
 const BACKOFF_DELAYS = [5 * 60 * 1000, 15 * 60 * 1000, 45 * 60 * 1000];
@@ -1753,6 +1756,9 @@ async function dispatchJob(job: Job<DmQueueJob>): Promise<void> {
   }
   if (job.name === MESSAGE_JOB_NAME) {
     return processMessage(job as Job<ProcessMessageJob>);
+  }
+  if (job.name === AI_TURN_JOB_NAME) {
+    return handleAiTurn({ turnId: (job as Job<AiTurnJob>).data.turnId, lastAttempt: isLastAttempt(job) });
   }
   return processComment(job as Job<ProcessCommentJob>);
 }

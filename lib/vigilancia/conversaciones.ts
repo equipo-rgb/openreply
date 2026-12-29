@@ -4,6 +4,7 @@
  */
 import { prisma } from "@/lib/db/client";
 import { readAnswers } from "@/lib/flows/run";
+import { getBaseUrl } from "@/lib/env";
 import { avisarASlack } from "@/lib/ops/slack";
 import type { FalloDM } from "./aviso";
 
@@ -88,4 +89,57 @@ export async function enviosFallidos(desde: Date): Promise<FalloDM[]> {
     cuenta: e.run.instagramAccount.username,
     motivo: e.errorMessage ?? "",
   }));
+}
+
+export interface Propuesta {
+  cuenta: string;
+  persona: string | null;
+  respuesta: string | null;
+  motivo: string | null;
+  aviso: string | null;
+}
+
+export function textoPropuestas(lista: Propuesta[], direccion: string): string | null {
+  if (lista.length === 0) return null;
+  const lineas = [
+    lista.length === 1
+      ? "🤖 La IA tiene una respuesta esperando tu visto bueno:"
+      : `🤖 La IA tiene ${lista.length} respuestas esperando tu visto bueno:`,
+  ];
+  for (const p of lista) {
+    const quien = p.persona ? `@${paraSlack(p.persona)}` : "alguien sin nombre visible";
+    const que = p.respuesta ? `«${paraSlack(p.respuesta, 300)}»` : `sin mensaje. ${paraSlack(p.motivo ?? "")}`;
+    lineas.push(`   • Para ${quien} (@${paraSlack(p.cuenta)}): ${que}${p.aviso ? ` ⚠️ ${paraSlack(p.aviso)}` : ""}`);
+  }
+  lineas.push(`Apruébalas, cámbialas o contesta tú: ${direccion}/ai`);
+  return lineas.join("\n");
+}
+
+export async function avisarPropuestas() {
+  const turnos = await prisma.aiTurn.findMany({
+    where: { status: "REVIEW", alertedAt: null },
+    include: { run: { select: { contactName: true, instagramAccount: { select: { username: true } } } } },
+    orderBy: { createdAt: "asc" },
+    take: 20,
+  });
+  const texto = textoPropuestas(
+    turnos.map((t) => ({
+      cuenta: t.run.instagramAccount.username,
+      persona: t.run.contactName,
+      respuesta: t.reply,
+      motivo: t.reason,
+      aviso: t.warning,
+    })),
+    getBaseUrl(),
+  );
+  if (!texto) return;
+  const envio = await avisarASlack(texto);
+  if (!envio.enviado) {
+    console.warn(`[vigilancia] ${turnos.length} respuestas de la IA sin avisar: ${envio.motivo}`);
+    return;
+  }
+  await prisma.aiTurn.updateMany({
+    where: { id: { in: turnos.map((t) => t.id) } },
+    data: { alertedAt: new Date() },
+  });
 }

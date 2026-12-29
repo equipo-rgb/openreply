@@ -167,6 +167,8 @@ model InstagramAccount {
   flows       Flow[]
   flowContacts FlowContact[]
   flowRuns    FlowRun[]
+  aiSettings  AiSettings?
+  aiUsage     AiUsage[]
 
   @@index([workspaceId])
 }
@@ -521,6 +523,7 @@ model FlowRun {
   flow             Flow             @relation(fields: [flowId], references: [id], onDelete: Cascade)
   instagramAccount InstagramAccount @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
   sends            FlowSend[]
+  aiTurns          AiTurn[]
 
   @@unique([flowId, startedBy])
   @@index([instagramAccountId, contactId, status])
@@ -533,6 +536,8 @@ model FlowSend {
   id           String         @id
   runId        String
   messageId    String?
+  /// What was written, for the record of the conversation.
+  text         String?
   status       FlowSendStatus @default(PENDING)
   errorMessage String?
   createdAt    DateTime       @default(now())
@@ -544,8 +549,8 @@ model FlowSend {
   @@index([status, updatedAt])
 }
 
-/// Someone who wrote to the account (or was written to by hand) while it had
-/// a flow switched on.
+/// What is known about someone beyond what the logs already say: tags and notes,
+/// and the state of their conversation when the account has a flow switched on.
 model FlowContact {
   id                 String    @id @default(cuid())
   instagramAccountId String
@@ -558,10 +563,97 @@ model FlowContact {
   followCheckAt      DateTime?
   followChecks       Int       @default(0)
   welcomedAt         DateTime?
+  tags               String[]  @default([])
+  note               String?
   createdAt          DateTime  @default(now())
 
   instagramAccount InstagramAccount @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
 
   @@unique([instagramAccountId, contactId])
   @@index([followCheckAt])
+}
+
+/// What the AI may say for an account, and its limits.
+model AiSettings {
+  instagramAccountId String   @id
+  /// Encrypted like the Instagram tokens. Without it, ANTHROPIC_API_KEY.
+  apiKey             String?
+  apiKeyHint         String?
+  model              String   @default("claude-sonnet-5-6")
+  /// Off: every answer waits for someone to approve it.
+  autoSend           Boolean  @default(false)
+  about              String   @default("")
+  faq                String   @default("")
+  voice              String   @default("")
+  never              String   @default("")
+  /// Said once per conversation: people have to know they are talking to an AI.
+  intro              String   @default("")
+  minDelaySeconds    Int      @default(45)
+  maxDelaySeconds    Int      @default(150)
+  maxPerPersonDay    Int      @default(12)
+  dailyBudgetCents   Int      @default(100)
+  updatedAt          DateTime @updatedAt
+
+  instagramAccount InstagramAccount @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
+}
+
+/// Spend per day, in millionths of a dollar. Includes the tests in the editor.
+model AiUsage {
+  instagramAccountId String
+  /// UTC, YYYY-MM-DD.
+  day                String
+  calls              Int    @default(0)
+  costMicros         Int    @default(0)
+
+  instagramAccount InstagramAccount @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
+
+  @@id([instagramAccountId, day])
+}
+
+enum AiTurnStatus {
+  /// Letting some time pass; more messages can still join it.
+  WAITING
+  THINKING
+  /// Someone has to approve it.
+  REVIEW
+  APPROVED
+  SENT
+  SILENT
+  /// The person wrote again before it went out, so a newer turn answers.
+  REPLACED
+  DISCARDED
+}
+
+/// One answer of the AI in a conversation: what was said to it and what it did.
+model AiTurn {
+  id                 String       @id @default(cuid())
+  runId              String
+  instagramAccountId String
+  contactId          String
+  stepId             String
+  /// The run's position when it goes out, so a retry knows the send is its own.
+  position           Int
+  /// [{ id, text, at }]
+  said               Json         @default("[]")
+  dueAt              DateTime
+  status             AiTurnStatus @default(WAITING)
+  /// reply, exit, person or silence.
+  action             String?
+  exit               Int?
+  reply              String?
+  /// [{ name, value }]
+  learned            Json         @default("[]")
+  tags               String[]     @default([])
+  reason             String?
+  /// Why it was held for approval even when answering by itself.
+  warning            String?
+  alertedAt          DateTime?
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+
+  run FlowRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@index([runId, createdAt])
+  @@index([status, dueAt])
+  @@index([instagramAccountId, contactId])
 }

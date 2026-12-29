@@ -83,21 +83,17 @@ jobs:
         with: { path: nueva }
       - uses: actions/checkout@v4
         with: { path: vieja, ref: dia }
-      - uses: actions/checkout@v4
-        with: { path: vuelta, ref: dia-vuelta-atras }
       - uses: actions/setup-node@v4
         with:
           node-version: 20
           cache: npm
           cache-dependency-path: "*/package-lock.json"
-      - name: Construir las tres versiones
+      - name: Construir las dos versiones
         run: |
           (cd vieja && npm ci --no-audit --no-fund && npm run build) > vieja.log 2>&1 & a=$!
           (cd nueva && npm ci --no-audit --no-fund && npm run build) > nueva.log 2>&1 & b=$!
-          (cd vuelta && npm ci --no-audit --no-fund && npm run build) > vuelta.log 2>&1 & c=$!
           wait $a || { tail -50 vieja.log; exit 1; }
           wait $b || { tail -80 nueva.log; exit 1; }
-          wait $c || { tail -50 vuelta.log; exit 1; }
           tail -60 nueva.log
       - name: Preparar arranque
         run: |
@@ -109,6 +105,7 @@ jobs:
           cd $1
           npx prisma migrate deploy | tail -4
           export META_FALSO_URL=http://127.0.0.1:4999
+          export ANTHROPIC_BASE_URL=http://127.0.0.1:4999/claude
           carga="--import $raiz/nueva/deploy/verificacion/meta-falso-preload.mjs"
           PENDING_NEXT_REEL_EXPIRY_HOURS=168 NODE_OPTIONS="$carga" setsid npm run start > $raiz/web-$2.log 2>&1 &
           echo $! > $raiz/web.pid
@@ -116,7 +113,7 @@ jobs:
           # prueba escondería que le falta alguna.
           setsid env -i PATH="$PATH" HOME="$HOME" DATABASE_URL="$DATABASE_URL" REDIS_URL="$REDIS_URL" \
             ENCRYPTION_KEY="$ENCRYPTION_KEY" NEXTAUTH_URL="$NEXTAUTH_URL" \
-            META_FALSO_URL="$META_FALSO_URL" COMMENT_POLL_INTERVAL_MS=5000 NODE_OPTIONS="$carga" npm run worker > $raiz/worker-$2.log 2>&1 &
+            META_FALSO_URL="$META_FALSO_URL" ANTHROPIC_BASE_URL="$ANTHROPIC_BASE_URL" COMMENT_POLL_INTERVAL_MS=5000 NODE_OPTIONS="$carga" npm run worker > $raiz/worker-$2.log 2>&1 &
           echo $! > $raiz/worker.pid
           SH
           setsid node nueva/deploy/verificacion/servidor-falso.mjs > falso.log 2>&1 &
@@ -132,9 +129,10 @@ jobs:
           cd nueva && node deploy/verificacion/recorrido.mjs verificar
           TEST_BASE_URL=http://localhost:3000 TEST_DATABASE_URL=$DATABASE_URL npx tsx scripts/verify-readonly-integrations.ts
           node /tmp/pw/capturas.mjs $GITHUB_WORKSPACE/capturas/despues
-      - name: Vuelta atrás, la anterior con la base migrada
+      # Si la nueva saliera mal, se volvería a la que hay ahora en producción.
+      - name: Vuelta atrás, la de producción con la base migrada
         run: |
-          bash arrancar.sh vuelta 3-vuelta
+          bash arrancar.sh vieja 3-vuelta
           cd nueva && node deploy/verificacion/recorrido.mjs rollback
       - name: Registros
         if: always()

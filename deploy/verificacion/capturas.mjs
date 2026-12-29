@@ -15,6 +15,8 @@ const PANTALLAS = {
 };
 if (ids.conversacion)
   Object.assign(PANTALLAS, { conversaciones: "/flows", "conversacion-nueva": "/flows/new", conversacion: `/flows/${ids.conversacion}` });
+if (ids.conIa)
+  Object.assign(PANTALLAS, { ia: "/ai", contactos: "/contacts", contacto: "/contacts/a1/persona_ia1", "conversacion-ia": `/flows/${ids.conIa}` });
 const navegador = await chromium.launch();
 const errores = [];
 await Promise.all(

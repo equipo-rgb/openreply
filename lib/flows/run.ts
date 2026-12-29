@@ -29,6 +29,7 @@ import {
   type InstagramContext,
 } from "@/lib/instagram/provider";
 import { matchKeywords } from "@/lib/utils/keyword-matcher";
+import { openTurn, queueTurn, type OpenTurn } from "./ai-queue";
 import {
   buildPayload,
   findStep,
@@ -78,19 +79,20 @@ type Decision =
   | { kind: "ignore" }
   | { kind: "handled" }
   | { kind: "busy" }
+  | { kind: "turn"; turn: OpenTurn }
   | { kind: "run"; runId: string };
 
 const IGNORE: Decision = { kind: "ignore" };
 const HANDLED: Decision = { kind: "handled" };
 
-function describe(error: unknown) {
+export function describe(error: unknown) {
   return error instanceof Error
     ? `${error.name}${"code" in error ? ` ${String(error.code)}` : ""}: ${error.message}`
     : "Unknown error";
 }
 
 /** One decision at a time per person, retried while another one is sending. */
-async function decide(
+export async function decide(
   accountId: string,
   contactId: string,
   choose: (tx: Tx) => Promise<Decision>
@@ -310,12 +312,20 @@ export async function handleFlowMessage(
     }
     // 4. A person is answering this conversation, or the message is an old one.
     if (paused || stale) return IGNORE;
-    // 5. The answer to a question.
+    // 5. Talking to the AI: it answers in a while, to everything said by then.
+    if (waiting && step?.type === "ai") {
+      if (await forCampaign()) return IGNORE;
+      const turn = await openTurn(tx, waiting, step.id, { id: inputId, text: text.trim().slice(0, 2000), at: now.toISOString() });
+      if (!turn) return HANDLED;
+      await tx.flowRun.update({ where: { id: waiting.id }, data: { lastInputId: inputId } });
+      return { kind: "turn", turn };
+    }
+    // 6. The answer to a question.
     if (waiting && question) {
       if (await forCampaign()) return IGNORE;
       return answer(tx, waiting, question, resolveText(question, text), inputId, now);
     }
-    // 6. The word inside a longer message, unless they were just through it.
+    // 7. The word inside a longer message, unless they were just through it.
     if (contact.optedOutAt) return IGNORE;
     const mentioned = byKeyword.find(
       (flow) => matchKeywords(text, flow.keywords, flow.wholeWordMatch).matched
@@ -332,6 +342,7 @@ export async function handleFlowMessage(
   });
 
   if (decision.kind === "run") await advanceOrFail(decision.runId, input.lastAttempt);
+  if (decision.kind === "turn") await queueTurn(decision.turn);
   await watchForFollow(flows, contactId);
   return decision.kind !== "ignore";
 }
@@ -405,7 +416,30 @@ export async function handleFlowTap(input: FlowInput & { payload: string }): Pro
   return true;
 }
 
-async function advanceOrFail(runId: string, lastAttempt: boolean) {
+/** Leaves the conversation to a person, and the bot out of it. */
+export async function handOver(tx: Tx, run: FlowRun, extra: Prisma.FlowRunUpdateManyMutationInput = {}) {
+  const now = new Date();
+  const moved = await tx.flowRun.updateMany({
+    where: { id: run.id, status: "ACTIVE", position: run.position },
+    data: { alertedAt: null, ...extra, status: "HUMAN", handedOffAt: now },
+  });
+  if (moved.count === 0) return false;
+  await tx.flowContact.updateMany({
+    where: { instagramAccountId: run.instagramAccountId, contactId: run.contactId },
+    data: { pausedUntil: new Date(now.getTime() + HUMAN_PAUSE_MS) },
+  });
+  return true;
+}
+
+export async function tagContact(tx: Tx, instagramAccountId: string, contactId: string, tags: string[]) {
+  for (const tag of new Set(tags))
+    await tx.flowContact.updateMany({
+      where: { instagramAccountId, contactId, NOT: { tags: { has: tag } } },
+      data: { tags: { push: tag } },
+    });
+}
+
+export async function advanceOrFail(runId: string, lastAttempt: boolean) {
   try {
     await advance(runId);
   } catch (error) {
@@ -445,6 +479,20 @@ async function advance(runId: string) {
       return;
     }
 
+    if (step.tag) await tagContact(prisma, run.instagramAccountId, run.contactId, [step.tag]);
+    if (step.type === "ai") {
+      // Opened together with the wait, so whatever they write next finds it.
+      const turn = await prisma.$transaction(async (tx) => {
+        const moved = await tx.flowRun.updateMany({
+          where: { id: run.id, status: "ACTIVE", position: run.position },
+          data: { status: "WAITING" },
+        });
+        return moved.count === 1 ? openTurn(tx, run, step.id, null) : null;
+      });
+      if (turn) await queueTurn(turn);
+      return;
+    }
+
     if (step.text) {
       const contact = await prisma.flowContact.findUnique({
         where: {
@@ -466,20 +514,9 @@ async function advance(runId: string) {
         await move({ status: "EXPIRED" });
         return;
       }
-      if (!hasInstagramCredentials(run.instagramAccount))
-        throw new Error("No Instagram access token available");
-      context ??= await createInstagramContext(run.instagramAccount, `flow:${run.id}:${run.position}`);
-      let name = run.contactName;
-      if (!name) {
-        name = await resolveRecipientName({
-          context,
-          workspaceId: run.instagramAccount.workspaceId,
-          recipientId: run.contactId,
-        });
-        if (name)
-          await prisma.flowRun.update({ where: { id: run.id }, data: { contactName: name } });
-      }
-      await deliver({ run, step, context, name });
+      const connection = await connect(run, context);
+      context = connection.context;
+      await deliver({ run, step, ...connection });
     }
 
     if (step.type === "question") {
@@ -487,21 +524,36 @@ async function advance(runId: string) {
       return;
     }
     if (step.type === "handoff") {
-      if (await move({ status: "HUMAN", handedOffAt: new Date() }))
-        await prisma.flowContact.updateMany({
-          where: { instagramAccountId: run.instagramAccountId, contactId: run.contactId },
-          data: { pausedUntil: new Date(Date.now() + HUMAN_PAUSE_MS) },
-        });
+      await prisma.$transaction((tx) => handOver(tx, run));
       return;
     }
     if (!(await move({ stepId: step.next, position: { increment: 1 } }))) return;
   }
 }
 
+export type RunWithAccount = Prisma.FlowRunGetPayload<{ include: { instagramAccount: true } }>;
+
+export async function connect(run: RunWithAccount, open: InstagramContext | null = null) {
+  if (!hasInstagramCredentials(run.instagramAccount))
+    throw new Error("No Instagram access token available");
+  const context =
+    open ?? (await createInstagramContext(run.instagramAccount, `flow:${run.id}:${run.position}`));
+  let name = run.contactName;
+  if (!name) {
+    name = await resolveRecipientName({
+      context,
+      workspaceId: run.instagramAccount.workspaceId,
+      recipientId: run.contactId,
+    });
+    if (name) await prisma.flowRun.update({ where: { id: run.id }, data: { contactName: name } });
+  }
+  return { context, name };
+}
+
 /** Writes a send down before it leaves. False when it must not go again. */
-async function claimSend(id: string, runId: string): Promise<boolean> {
+async function claimSend(id: string, runId: string, text: string): Promise<boolean> {
   try {
-    await prisma.flowSend.create({ data: { id, runId } });
+    await prisma.flowSend.create({ data: { id, runId, text } });
     return true;
   } catch (error) {
     if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2002")
@@ -510,7 +562,7 @@ async function claimSend(id: string, runId: string): Promise<boolean> {
   // Only a send Instagram refused outright may go again.
   const retry = await prisma.flowSend.updateMany({
     where: { id, status: "FAILED" },
-    data: { status: "PENDING", errorMessage: null },
+    data: { status: "PENDING", errorMessage: null, text },
   });
   if (retry.count > 0) return true;
   await prisma.flowSend.updateMany({
@@ -520,24 +572,51 @@ async function claimSend(id: string, runId: string): Promise<boolean> {
   return false;
 }
 
-async function deliver({
+type Recipient = { context: InstagramContext; instagramAccountId: string; userId: string };
+
+function deliver({
   run,
   step,
   context,
   name,
 }: {
-  run: FlowRun & { instagramAccount: { instagramId: string; workspaceId: string } };
-  step: FlowStep;
+  run: RunWithAccount;
+  step: Exclude<FlowStep, { type: "ai" }>;
   context: InstagramContext;
   name: string | null;
 }) {
+  const text = renderFlowText(step.text, name);
+  return sendOnce(run, context, text, (to) =>
+    step.type === "message" && step.links.length > 0
+      ? sendDirectMessageWithLinkButton({ ...to, text, buttons: step.links })
+      : step.type === "question" && step.options.length > 0
+        ? sendDirectMessageWithReplyButtons({
+            ...to,
+            text,
+            buttons: step.options.map((option, index) =>
+              option.url
+                ? { title: option.title, url: option.url }
+                : { title: option.title, payload: buildPayload(run.id, step.id, index) }
+            ),
+          })
+        : sendDirectMessage({ ...to, message: text })
+  );
+}
+
+/** Sends one message for the run's current position, and never a second one. */
+export async function sendOnce(
+  run: RunWithAccount,
+  context: InstagramContext,
+  text: string,
+  send: (to: Recipient) => Promise<{ message_id?: string }>
+) {
   const id = `${run.id}:${run.position}`;
   const { workspaceId } = run.instagramAccount;
   // Before writing the send down: if this fails, nothing says it went out.
   const usage = await reserveWorkspaceDMSend(workspaceId);
   const release = () => releaseWorkspaceDMReservation(workspaceId, usage.periodStart);
   try {
-    if (!(await claimSend(id, run.id))) {
+    if (!(await claimSend(id, run.id, text))) {
       await release();
       return;
     }
@@ -551,23 +630,9 @@ async function deliver({
     instagramAccountId: run.instagramAccount.instagramId,
     userId: run.contactId,
   };
-  const text = renderFlowText(step.text, name);
   let messageId: string | undefined;
   try {
-    const result =
-      step.type === "message" && step.links.length > 0
-        ? await sendDirectMessageWithLinkButton({ ...to, text, buttons: step.links })
-        : step.type === "question" && step.options.length > 0
-          ? await sendDirectMessageWithReplyButtons({
-              ...to,
-              text,
-              buttons: step.options.map((option, index) =>
-                option.url
-                  ? { title: option.title, url: option.url }
-                  : { title: option.title, payload: buildPayload(run.id, step.id, index) }
-              ),
-            })
-          : await sendDirectMessage({ ...to, message: text });
+    const result = await send(to);
     messageId = result.message_id;
   } catch (raw) {
     const error = classifySendError(raw);

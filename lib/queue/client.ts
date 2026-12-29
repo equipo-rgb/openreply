@@ -80,15 +80,24 @@ export interface ProcessMessageJob {
   senderId: string;
 }
 
+// The AI's next answer in a conversation (lib/flows/ai-turns.ts).
+export interface AiTurnJob {
+  accountConnectionId?: undefined;
+  instagramAccountId?: undefined;
+  turnId: string;
+}
+
 export type DmQueueJob =
   | ProcessCommentJob
   | ProcessPostbackJob
   | ProcessFollowUpJob
-  | ProcessMessageJob;
+  | ProcessMessageJob
+  | AiTurnJob;
 
 export const POSTBACK_JOB_NAME = "process-postback";
 export const FOLLOWUP_JOB_NAME = "process-followup";
 export const MESSAGE_JOB_NAME = "process-message";
+export const AI_TURN_JOB_NAME = "ai-turn";
 
 let dmQueue: Queue<DmQueueJob> | null = null;
 

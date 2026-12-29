@@ -255,6 +255,139 @@ async function conversaciones(e) {
   writeFileSync(ESTADO, JSON.stringify({ ...e, ids: { ...e.ids, conversacion: flujo.data.id } }));
 }
 
+// La caja de la IA, con un Claude falso, y la lista de contactos.
+async function inteligencia(e) {
+  const web = async (ruta, metodo = "GET", dato) => {
+    const r = await fetch(`${BASE}${ruta}`, {
+      method: metodo,
+      headers: { cookie: "authjs.session-token=sesion-de-prueba", "content-type": "application/json" },
+      body: dato && JSON.stringify(dato),
+    });
+    return { estado: r.status, ...(await r.json()) };
+  };
+  const textos = async () => (await enviados()).filter((l) => l.borde === "messages").map((l) => l.enviado.message.text ?? l.enviado.message.attachment?.payload?.text);
+  for (const ruta of ["/api/ai/settings", "/api/ai/turns", "/api/contacts", "/api/contacts/a1/x"])
+    assert.equal((await fetch(`${BASE}${ruta}`, { redirect: "manual" })).status, 401, ruta);
+
+  const pasosIa = [
+    { id: "ia", type: "ai", text: "Averigua si quiere aprender o si tiene una empresa", options: [{ title: "Quiere aprender por su cuenta", next: "curso" }, { title: "Tiene una empresa y quiere ayuda", next: "yo" }], maxMessages: 4, next: "yo" },
+    { id: "curso", type: "message", text: "Aquí tienes las mentorías", links: [{ title: "Ver", url: "https://ejemplo.test/mentorias" }], next: null, tag: "Quiere aprender" },
+    { id: "yo", type: "handoff", text: "En un rato te contestamos" },
+  ];
+  const flujo = (await web("/api/flows", "POST", { instagramAccountId: "a1", name: "Con IA", trigger: "KEYWORD", keywords: ["HABLAMOS"], wholeWordMatch: true, steps: pasosIa })).data;
+  const sinClave = await web(`/api/flows/${flujo.id}`, "PATCH", { isActive: true });
+  assert.equal(sinClave.estado, 409);
+  assert.match(sinClave.error, /clave de Claude/);
+
+  const { settings } = (await web("/api/ai/settings")).data[0];
+  const mala = await web("/api/ai/settings", "PUT", { account: "a1", apiKey: "sk-ant-mala" });
+  assert.equal(mala.estado, 400);
+  assert.match(mala.error, /no reconoce esa clave/);
+  const puesta = await web("/api/ai/settings", "PUT", { account: "a1", apiKey: "sk-ant-prueba", settings: { ...settings, about: "Enseñamos a usar la IA. Las mentorías son los domingos.", faq: "¿Hace falta programar? No.", voice: "De tú y con frases cortas." } });
+  assert.equal(puesta.estado, 200, JSON.stringify(puesta));
+  assert.equal(puesta.data.missing, null);
+  assert.ok(!JSON.stringify(await web("/api/ai/settings")).includes("sk-ant-prueba"));
+  assert.ok(!(await q(`select "apiKey" k from "AiSettings"`))[0].k.includes("sk-ant"));
+  assert.equal((await web(`/api/flows/${flujo.id}`, "PATCH", { isActive: true })).estado, 200);
+  ok("la IA no se puede activar sin clave ni datos; la clave se comprueba, se cifra y no vuelve a salir");
+
+  const prueba = await web("/api/ai/try", "POST", { account: "a1", step: pasosIa[0], lines: [{ from: "person", text: "tengo una empresa" }], first: true });
+  assert.equal(prueba.data.exit, 1);
+  assert.match(prueba.data.message, /asistente con IA/);
+  ok("la prueba del editor usa la IA y no envía nada");
+
+  // Primero propone: nada sale hasta que alguien lo aprueba.
+  await q(`update "AiSettings" set "minDelaySeconds"=3,"maxDelaySeconds"=4`);
+  await falso("/__vaciar");
+  await escribir("persona_ia1", "hablamos", "ia_1");
+  await espera(1500);
+  assert.equal((await textos()).length, 0, "no contesta al instante");
+  const propuesta = await hasta(async () => (await web("/api/ai/turns")).data[0], "respuesta por aprobar", 30_000);
+  assert.match(propuesta.reply, /montar\?$/);
+  assert.equal((await textos()).length, 0);
+  assert.equal((await web(`/api/ai/turns/${propuesta.id}`, "PATCH", { do: "send", reply: "Hola, ¿qué quieres montar?" })).estado, 200);
+  assert.equal((await web(`/api/ai/turns/${propuesta.id}`, "PATCH", { do: "send", reply: "otra vez" })).estado, 409);
+  await hasta(async () => (await textos()).length === 1, "respuesta aprobada");
+  assert.deepEqual(await textos(), ["Hola, ¿qué quieres montar?"]);
+  ok("tarda en contestar, propone, y solo sale lo aprobado, una vez");
+
+  // Después, sola.
+  await q(`update "AiSettings" set "autoSend"=true`);
+  await falso("/__vaciar");
+  await escribir("persona_ia1", "pues mira", "ia_2");
+  await espera(800);
+  await escribir("persona_ia1", "tengo una empresa", "ia_3");
+  await hasta(async () => (await textos()).length === 2, "salida hacia la persona", 60_000);
+  assert.match((await textos())[0], /Genial, te leemos/);
+  assert.equal((await textos())[1], "En un rato te contestamos");
+  await hasta(async () => (await q(`select status s from "FlowRun" where "contactId"='persona_ia1'`))[0]?.s === "HUMAN", "la IA pasa la conversación");
+  ok("junta los mensajes seguidos, elige la salida y me lo pasa");
+
+  await falso("/__vaciar");
+  await escribir("persona_ia2", "hablamos", "ia_4");
+  await hasta(async () => (await textos()).length === 1, "primer mensaje de la IA", 30_000);
+  assert.match((await textos())[0], /^Soy el asistente con IA de @cuentaprueba\./);
+  await escribir("persona_ia2", "qué precio tiene", "ia_5");
+  const rara = await hasta(async () => (await web("/api/ai/turns")).data[0], "un precio inventado se retiene", 60_000);
+  assert.match(rara.warning, /99/);
+  await escribir("persona_ia2", "vale, quiero aprender", "ia_6");
+  await hasta(async () => (await textos()).length === 3, "enlace tras elegir aprender", 60_000);
+  assert.equal((await textos())[2], "Aquí tienes las mentorías");
+  assert.equal((await web("/api/ai/turns")).data.length, 0);
+  ok("avisa de que es una IA, retiene un precio inventado y acaba mandando el enlace fijo");
+
+  await falso("/__vaciar");
+  await escribir("persona_ia3", "hablamos", "ia_7");
+  await hasta(async () => (await textos()).length === 1, "mensaje a la tercera", 30_000);
+  await escribir("persona_ia3", "spam spam", "ia_8");
+  await hasta(async () => (await q(`select count(*)::int n from "AiTurn" where "contactId"='persona_ia3' and status='SILENT'`))[0].n === 1, "silencio", 60_000);
+  assert.equal((await textos()).length, 1);
+  await q(`update "AiSettings" set "dailyBudgetCents"=0`);
+  await escribir("persona_ia3", "hola de nuevo", "ia_9");
+  await hasta(async () => (await textos()).length === 2, "sin saldo, a una persona", 60_000);
+  assert.equal((await textos())[1], "En un rato te contestamos");
+  await q(`update "AiSettings" set "dailyBudgetCents"=100,"minDelaySeconds"=45,"maxDelaySeconds"=150,"autoSend"=false`);
+  ok("no contesta al spam y, al llegar al gasto máximo, pasa a la persona");
+
+  // Contactos: también quien pidió recursos antes de esta versión.
+  const todos = (await web("/api/contacts")).data;
+  assert.ok(todos.total > 5);
+  const antigua = (await web("/api/contacts?q=persona_c_b_v1")).data;
+  assert.equal(antigua.found, 1);
+  assert.equal(antigua.contacts[0].resources[0].name, "botones");
+  const empresas = (await web(`/api/contacts?tag=${encodeURIComponent("Tiene empresa")}`)).data;
+  assert.deepEqual(empresas.contacts.map((c) => c.id), ["persona_ia1"]);
+  assert.deepEqual(empresas.contacts[0].answers.at(-1), { name: "Negocio", value: "clínica dental" });
+  assert.equal((await web("/api/contacts", "POST", { filters: { campaign: e.ids.botones }, tag: "Claude", on: true })).estado, 200);
+  const etiquetadas = (await web("/api/contacts?tag=Claude")).data;
+  assert.ok(etiquetadas.found > 0 && etiquetadas.contacts.every((c) => c.resources.some((r) => r.id === e.ids.botones)));
+  assert.equal((await web("/api/contacts/a1/persona_ia1", "PATCH", { note: "Llamar el lunes" })).estado, 200);
+  const ficha = (await web("/api/contacts/a1/persona_ia1")).data;
+  assert.equal(ficha.contact.note, "Llamar el lunes");
+  assert.ok(ficha.history.some((m) => m.kind === "said" && m.text === "tengo una empresa"));
+  assert.equal((await web("/api/contacts/otra/persona_ia1")).estado, 404);
+
+  // Un clic de esa persona, con el enlace que recibió de verdad.
+  await falso("/__vaciar");
+  await comentar("c_clic", "m_botones", "duo", "persona_clic");
+  const boton = await hasta(async () => (await enviados())[0]?.enviado?.message?.attachment?.payload?.buttons?.[0], "botón con enlace");
+  assert.ok([302, 303, 307, 308].includes((await fetch(boton.url.replace("localhost", "127.0.0.1"), { redirect: "manual", headers: { "user-agent": "Mozilla/5.0 (iPhone)" } })).status));
+  await hasta(async () => (await web("/api/contacts?q=persona_clic")).data.contacts[0]?.clicks === 1, "clic apuntado a su persona");
+  ok("contactos: historial anterior, etiquetas, filtros, notas y clics de cada persona");
+
+  // Algo que ver en las capturas: una respuesta pendiente de aprobar.
+  await q(`update "AiSettings" set "minDelaySeconds"=1,"maxDelaySeconds"=1`);
+  await escribir("persona_ia4", "hablamos", "ia_10");
+  await hasta(async () => (await web("/api/ai/turns")).data[0], "propuesta para la captura", 30_000);
+  await q(`update "AiSettings" set "minDelaySeconds"=45,"maxDelaySeconds"=150`);
+  for (const p of ["/ai", "/contacts", "/contacts/a1/persona_ia1", `/flows/${flujo.id}`]) {
+    const r = await fetch(`${BASE}${p}`, { headers: { cookie: "authjs.session-token=sesion-de-prueba" }, redirect: "manual" });
+    assert.equal(r.status, 200, p);
+  }
+  const estado = JSON.parse(readFileSync(ESTADO, "utf8"));
+  writeFileSync(ESTADO, JSON.stringify({ ...estado, ids: { ...estado.ids, conIa: flujo.id } }));
+}
+
 if (fase === "preparar") {
   await q(`insert into "User"(id,email,"updatedAt") values('u1','prueba@ejemplo.test',now())`);
   await q(`insert into "Workspace"(id,name,"ownerId","updatedAt") values('w1','Espacio de prueba','u1',now())`);
@@ -411,6 +544,7 @@ if (fase === "verificar") {
   ok("todas las pantallas cargan en español y las APIs piden sesión");
 
   await conversaciones(e);
+  await inteligencia(e);
 
   const { salidas } = await falso("/__log");
   console.log("  intentos de salida fuera de Instagram:", JSON.stringify([...new Set(salidas.map((s) => s.host))]));

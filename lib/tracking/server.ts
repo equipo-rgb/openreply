@@ -19,10 +19,23 @@ export function hashClickIp(ipAddress: string | null | undefined) {
 export function hashRecipientId(recipientId: string) {
   // D-IA: quien arma estos enlaces es el worker, que en producción no tiene
   // NEXTAUTH_SECRET. ENCRYPTION_KEY la necesita siempre para enviar.
-  const secret =
-    process.env.NEXTAUTH_SECRET ??
-    process.env.ENCRYPTION_KEY ??
-    "campaigncue-click-salt";
+  return recipientToken(
+    recipientId,
+    process.env.NEXTAUTH_SECRET ?? process.env.ENCRYPTION_KEY ?? "campaigncue-click-salt"
+  );
+}
+
+/** Every token a link of this person may carry, whichever process made it. */
+export function recipientTokens(recipientId: string) {
+  const secrets = [process.env.NEXTAUTH_SECRET, process.env.ENCRYPTION_KEY].filter(
+    (secret) => secret !== undefined
+  );
+  return secrets.length > 0
+    ? secrets.map((secret) => recipientToken(recipientId, secret))
+    : [hashRecipientId(recipientId)];
+}
+
+function recipientToken(recipientId: string, secret: string) {
   return createHmac("sha256", secret)
     .update(`recipient:${recipientId}`)
     .digest("base64url")

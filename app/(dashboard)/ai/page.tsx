@@ -1,0 +1,271 @@
+"use client";
+
+/** What the AI knows, how far it can go and the answers it wants to give. */
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
+import type { AiSettingsInput, ModelId } from "@/lib/ai/settings";
+import type { Line } from "@/lib/ai/think";
+
+interface AccountAi {
+  account: { id: string; username: string };
+  settings: AiSettingsInput;
+  key: string | null;
+  spentCents: number;
+  missing: string | null;
+}
+interface Pending {
+  id: string;
+  accountId: string;
+  accountName: string;
+  personId: string;
+  personName: string | null;
+  flow: string;
+  reply: string;
+  exit: string | null;
+  reason: string | null;
+  warning: string | null;
+  conversation: Line[];
+}
+
+const MODEL_NAMES: Array<[ModelId, string]> = [
+  ["claude-haiku-5-5", "Haiku 5.5: el más barato"],
+  ["claude-sonnet-5-6", "Sonnet 5.6: el equilibrado"],
+  ["claude-opus-5-6", "Opus 5.6: el más listo"],
+];
+const dollars = (cents: number) =>
+  `${(cents / 100).toLocaleString("es-ES", { minimumFractionDigits: 2, maximumFractionDigits: cents > 0 && cents < 10 ? 4 : 2 })} $`;
+
+export default function AiPage() {
+  const [accounts, setAccounts] = useState<AccountAi[] | null>(null);
+  const [pending, setPending] = useState<Pending[]>([]);
+  const [chosen, setChosen] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const loadPending = useCallback(async () => {
+    const payload = await (await fetch("/api/ai/turns", { cache: "no-store" })).json();
+    if (payload.success) setPending(payload.data);
+  }, []);
+  useEffect(() => {
+    fetch("/api/ai/settings", { cache: "no-store" })
+      .then((response) => response.json())
+      .then((payload) => {
+        if (!payload.success) throw new Error(payload.error);
+        setAccounts(payload.data);
+      })
+      .catch(() => setError("No se ha podido cargar la IA. Recarga la página."));
+    const look = () => void loadPending().catch(() => {});
+    look();
+    // New proposals show up on their own while the page is open.
+    const timer = window.setInterval(look, 20_000);
+    return () => window.clearInterval(timer);
+  }, [loadPending]);
+
+  const current = accounts?.find((entry) => entry.account.id === chosen) ?? accounts?.[0];
+  return (
+    <div className="space-y-6">
+      <p className="max-w-2xl text-sm text-muted">
+        La IA contesta dentro de tus conversaciones, donde pongas la caja «Que conteste la IA». Aquí le cuentas quién eres y hasta dónde puede llegar.
+      </p>
+      {error && <p role="alert" className="rounded-xl border border-error/30 bg-error/10 p-4 text-sm">{error}</p>}
+
+      {pending.length > 0 && (
+        <section aria-label="Por aprobar" className="space-y-3">
+          <h2 className="text-lg font-semibold">Esperan tu visto bueno ({pending.length})</h2>
+          {pending.map((turn) => (
+            <PendingCard key={turn.id} turn={turn} onDone={() => setPending((list) => list.filter((other) => other.id !== turn.id))} />
+          ))}
+        </section>
+      )}
+
+      {!accounts && !error && <div className="panel h-96 rounded-xl" aria-label="Cargando" />}
+      {accounts && accounts.length > 1 && (
+        <label className="flex flex-col gap-2 sm:w-64">
+          <span className="ui-label">Cuenta de Instagram</span>
+          <select className="ui-field" value={current?.account.id} onChange={(event) => setChosen(event.target.value)}>
+            {accounts.map(({ account }) => <option key={account.id} value={account.id}>@{account.username}</option>)}
+          </select>
+        </label>
+      )}
+      {accounts?.length === 0 && <p className="panel rounded-xl p-5 text-sm">Conecta antes una cuenta de Instagram en Ajustes.</p>}
+      {current && (
+        <AccountForm
+          key={current.account.id}
+          data={current}
+          onSaved={(updated) => setAccounts((list) => list?.map((other) => (other.account.id === updated.account.id ? updated : other)) ?? null)}
+        />
+      )}
+    </div>
+  );
+}
+
+function PendingCard({ turn, onDone }: { turn: Pending; onDone: () => void }) {
+  const [reply, setReply] = useState(turn.reply);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function answer(body: { do: "send"; reply: string } | { do: "person" | "silence" }) {
+    setBusy(true);
+    setError(null);
+    try {
+      const response = await fetch(`/api/ai/turns/${turn.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const payload = await response.json();
+      if (payload.success) return onDone();
+      setError(payload.error);
+    } catch {
+      setError("No se ha podido mandar. Vuelve a intentarlo.");
+    }
+    setBusy(false);
+  }
+
+  return (
+    <article className="panel space-y-4 rounded-xl p-5">
+      <p className="text-sm">
+        <Link className="font-medium text-accent underline" href={`/contacts/${turn.accountId}/${turn.personId}`}>{turn.personName ? `@${turn.personName}` : "Sin nombre visible"}</Link>
+        <span className="text-muted"> en «{turn.flow}» de @{turn.accountName}</span>
+      </p>
+      <div className="flex flex-col gap-2">
+        {turn.conversation.map((line, index) => (
+          <p key={index} className={`max-w-[85%] whitespace-pre-wrap break-words rounded-2xl px-4 py-2 text-sm ${line.from === "person" ? "self-start bg-surface-hover" : "self-end bg-accent/15"}`}>{line.text}</p>
+        ))}
+      </div>
+      <label className="flex flex-col gap-2">
+        <span className="ui-label">Respuesta que propone, la puedes cambiar</span>
+        <textarea className="ui-field field-sizing-content" rows={2} maxLength={1000} value={reply} onChange={(event) => setReply(event.target.value)} />
+      </label>
+      {turn.exit && <p className="text-sm">Después sigue por: <strong className="font-medium">{turn.exit}</strong></p>}
+      {turn.warning && <p className="rounded-lg bg-warning/10 px-3 py-2 text-sm text-warning">{turn.warning}</p>}
+      {turn.reason && <p className="text-xs text-muted">Por qué: {turn.reason}</p>}
+      {error && <p role="alert" className="text-sm text-error">{error}</p>}
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className="ui-button ui-button-primary" disabled={busy || (!reply.trim() && !turn.exit)} onClick={() => void answer({ do: "send", reply })}>Enviar</button>
+        <button type="button" className="ui-button" disabled={busy} onClick={() => void answer({ do: "person" })}>Contesto yo desde Instagram</button>
+        <button type="button" className="ui-button" disabled={busy} onClick={() => void answer({ do: "silence" })}>No contestar</button>
+      </div>
+    </article>
+  );
+}
+
+function AccountForm({ data, onSaved }: { data: AccountAi; onSaved: (data: AccountAi) => void }) {
+  const [settings, setSettings] = useState(data.settings);
+  const [apiKey, setApiKey] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const set = (part: Partial<AiSettingsInput>) => {
+    setMessage(null);
+    setSettings((current) => ({ ...current, ...part }));
+  };
+  const dirty = JSON.stringify(settings) !== JSON.stringify(data.settings);
+
+  async function send(body: { settings?: AiSettingsInput; apiKey?: string }, done: string) {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const response = await fetch("/api/ai/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ account: data.account.id, ...body }),
+      });
+      const payload = await response.json();
+      if (!payload.success) throw new Error(payload.error);
+      onSaved(payload.data);
+      setApiKey("");
+      setMessage({ ok: true, text: done });
+    } catch (error) {
+      setMessage({ ok: false, text: error instanceof Error && error.message ? error.message : "No se ha podido guardar." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const longText = (name: "about" | "faq" | "voice" | "never", label: string, example: string) => (
+    <label className="flex flex-col gap-2">
+      <span className="ui-label">{label}</span>
+      <textarea className="ui-field field-sizing-content min-h-28 max-h-96" rows={4} maxLength={12000} placeholder={example} value={settings[name]} onChange={(event) => set({ [name]: event.target.value })} />
+    </label>
+  );
+  const number = (name: "maxPerPersonDay" | "dailyBudgetCents" | "minDelaySeconds" | "maxDelaySeconds", label: string, scale = 1, step = 1) => (
+    <label className="flex flex-col justify-between gap-2">
+      <span className="ui-label">{label}</span>
+      <input
+        className="ui-field ui-tabular"
+        type="number"
+        min={0}
+        step={step}
+        value={settings[name] / scale}
+        onChange={(event) => set({ [name]: Math.round(Number(event.target.value) * scale) })}
+      />
+    </label>
+  );
+
+  return (
+    <div className="space-y-4">
+      <p className={`rounded-xl border p-4 text-sm ${data.missing ? "border-warning/30 bg-warning/10" : "border-success/30 bg-success/10"}`}>
+        {data.missing ?? "La IA está lista. Trabaja en las conversaciones activas que tengan su caja."}
+      </p>
+
+      <section className="panel space-y-4 rounded-xl p-5">
+        <h2 className="text-base font-medium">1. Clave de Claude</h2>
+        <p className="text-sm text-muted">
+          Se crea en <a className="font-medium text-accent underline" href="https://platform.claude.com/settings/keys" target="_blank" rel="noreferrer">la consola de Claude</a> y se paga aparte, según lo que se use. Tu suscripción de Claude no sirve para esto. Se guarda cifrada y nadie puede volver a leerla.
+        </p>
+        {data.key && <p className="text-sm">Hay una clave puesta: <strong className="font-medium">{data.key}</strong></p>}
+        <form className="flex flex-wrap gap-2" onSubmit={(event) => { event.preventDefault(); void send({ apiKey }, "Clave guardada: funciona."); }}>
+          <input className="ui-field min-w-0 flex-1 basis-56" type="password" autoComplete="off" aria-label="Clave de Claude" placeholder={data.key ? "Pega otra para cambiarla" : "sk-ant-…"} value={apiKey} onChange={(event) => setApiKey(event.target.value)} />
+          <button className="ui-button" disabled={busy || !apiKey.trim()}>Comprobar y guardar</button>
+        </form>
+      </section>
+
+      <section className="panel space-y-5 rounded-xl p-5">
+        <h2 className="text-base font-medium">2. Lo que sabe de ti</h2>
+        <p className="text-sm text-muted">Solo puede contar lo que escribas aquí. Si le preguntan otra cosa, dice que no lo sabe o te lo pasa.</p>
+        {longText("about", "Quién eres y qué ofreces", "Soy… Enseño a… Tengo una comunidad gratis donde… Para empresas hacemos…")}
+        {longText("faq", "Preguntas que te hacen y qué contestas", "¿Necesito saber programar? No, …\n¿Cuándo son las clases? …")}
+        {longText("voice", "Cómo hablas", "De tú, cercano y directo. Frases cortas. Digo «dale caña».")}
+        {longText("never", "Lo que nunca tiene que decir o hacer", "No hablar de política. No prometer resultados.")}
+      </section>
+
+      <section className="panel space-y-5 rounded-xl p-5">
+        <h2 className="text-base font-medium">3. Hasta dónde puede llegar</h2>
+        <fieldset className="grid gap-2">
+          <legend className="ui-label mb-2">Antes de enviar</legend>
+          {([
+            [false, "Me lo enseña y yo le doy a enviar", "Te avisa por Slack con cada respuesta. Lo mejor para empezar."],
+            [true, "Contesta sola", "Solo te pregunta si nota algo raro, como un precio que no le has contado."],
+          ] as const).map(([value, title, detail]) => (
+            <label key={title} className={`flex min-h-11 cursor-pointer items-start gap-3 rounded-lg border px-4 py-3 text-sm ${settings.autoSend === value ? "border-accent bg-accent/5" : "border-border"}`}>
+              <input type="radio" name="autoSend" className="mt-1 accent-[var(--ui-accent)]" checked={settings.autoSend === value} onChange={() => set({ autoSend: value })} />
+              <span><span className="font-medium">{title}</span><span className="mt-1 block text-xs text-muted">{detail}</span></span>
+            </label>
+          ))}
+        </fieldset>
+        <div className="grid gap-4 sm:grid-cols-2">
+          {number("minDelaySeconds", "Tarda en contestar, como poco (segundos)")}
+          {number("maxDelaySeconds", "Y como mucho (segundos)")}
+          {number("maxPerPersonDay", "Mensajes a la misma persona al día")}
+          {number("dailyBudgetCents", "Gasto máximo al día (dólares)", 100, 0.5)}
+        </div>
+        <p className="ui-tabular text-sm text-muted">Hoy lleva gastados {dollars(data.spentCents)}. Si llega al máximo, deja de contestar y te pasa a la gente a ti.</p>
+        <label className="flex flex-col gap-2">
+          <span className="ui-label">Cómo se presenta en su primer mensaje</span>
+          <input className="ui-field" maxLength={200} value={settings.intro} onChange={(event) => set({ intro: event.target.value })} />
+          <span className="text-xs text-muted">Tiene que decir que es una IA: en Europa es obligatorio avisarlo.</span>
+        </label>
+        <label className="flex flex-col gap-2">
+          <span className="ui-label">Modelo de Claude</span>
+          <select className="ui-field" value={settings.model} onChange={(event) => set({ model: event.target.value as ModelId })}>
+            {MODEL_NAMES.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+          </select>
+        </label>
+      </section>
+
+      <div className="sticky bottom-3 flex flex-wrap items-center gap-3 rounded-xl border border-border-hover bg-[var(--ui-elevated)] p-3 shadow-2xl">
+        <button type="button" className="ui-button ui-button-primary" disabled={busy || !dirty} aria-busy={busy} onClick={() => void send({ settings }, "Guardado.")}>{dirty ? "Guardar cambios" : "Guardado"}</button>
+        {message && <p role={message.ok ? "status" : "alert"} className={`min-w-0 flex-1 text-sm ${message.ok ? "text-success" : "text-error"}`}>{message.text}</p>}
+      </div>
+    </div>
+  );
+}

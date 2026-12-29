@@ -18,6 +18,26 @@ const leer = (req) =>
     req.on("end", () => ok(cuerpo));
   });
 
+// Claude falso: decide por lo último que ha escrito la persona.
+function claude(req, url, cuerpo) {
+  if (req.headers["x-api-key"] !== "sk-ant-prueba")
+    return [401, { type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } }];
+  if (url.pathname.startsWith("/claude/v1/models/"))
+    return [200, { type: "model", id: url.pathname.split("/").at(-1), display_name: "Falso", created_at: "2026-01-01T00:00:00Z" }];
+  const { model, messages } = JSON.parse(cuerpo);
+  const ultimo = messages[0].content.match(/<persona>[^<]*/g)?.at(-1) ?? "";
+  const respuesta = { action: "reply", exit: 0, message: "¿Qué te gustaría montar?", learned: [], tags: [], reason: "Falta saber qué busca" };
+  if (/empresa/.test(ultimo))
+    Object.assign(respuesta, { action: "exit", exit: 2, message: "Genial, te leemos", learned: [{ name: "Negocio", value: "clínica dental" }], tags: ["Tiene empresa"] });
+  if (/aprender/.test(ultimo)) Object.assign(respuesta, { action: "exit", exit: 1, message: "Vale, te paso esto" });
+  if (/precio/.test(ultimo)) respuesta.message = "Son 99 euros";
+  if (/spam/.test(ultimo)) Object.assign(respuesta, { action: "silence", message: "" });
+  return [200, {
+    id: "msg_falso", type: "message", role: "assistant", model, stop_reason: "end_turn", stop_sequence: null,
+    content: [{ type: "text", text: JSON.stringify(respuesta) }], usage: { input_tokens: 1500, output_tokens: 120 },
+  }];
+}
+
 createServer(async (req, res) => {
   const url = new URL(req.url, "http://falso");
   const cuerpo = await leer(req);
@@ -43,6 +63,8 @@ createServer(async (req, res) => {
     salidas.push(JSON.parse(cuerpo));
     return json(200, {});
   }
+
+  if (url.pathname.startsWith("/claude/")) return json(...claude(req, url, cuerpo));
 
   // /graph.instagram.com/v25.0/<nodo>/<borde>
   const [host, ...resto] = url.pathname.split("/").filter(Boolean);

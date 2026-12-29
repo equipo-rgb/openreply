@@ -11,7 +11,7 @@ import {
 } from "@/lib/vigilancia/aviso";
 import { getRedisConnection } from "@/lib/queue/client";
 import { avisarASlack } from "@/lib/ops/slack";
-import { avisarConversacionesPendientes, enviosFallidos } from "@/lib/vigilancia/conversaciones";
+import { avisarConversacionesPendientes, avisarPropuestas, enviosFallidos } from "@/lib/vigilancia/conversaciones";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -62,6 +62,7 @@ export async function GET(request: NextRequest) {
   // Quien ha pedido hablar con una persona va en su propio mensaje: no es un
   // fallo, y no puede quedarse callado porque ya hubiera otro aviso igual.
   await avisarConversacionesPendientes();
+  await avisarPropuestas();
 
   const haceMinutos = (minutos: number) => new Date(Date.now() - minutos * 60 * 1000);
   const parados = await prisma.dmLog.findMany({
