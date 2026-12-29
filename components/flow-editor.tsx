@@ -218,9 +218,12 @@ export default function FlowEditor({
         {wide ? (
           <button type="button" className="ui-button" aria-pressed={panel === "try"} onClick={() => { setTrial(NEW_TRIAL); setPanel(panel === "try" ? null : "try"); }}>Probar</button>
         ) : (
-          <a className="ui-button" href="#probar">Probar</a>
+          <>
+            {people && <a className="ui-button" href="#resultados">Resultados</a>}
+            <a className="ui-button" href="#probar">Probar</a>
+          </>
         )}
-        <button type="button" className="ui-button ui-button-primary" onClick={() => void save()} disabled={saving || (!dirty && !!flowId)} aria-busy={saving}>
+        <button type="button" className={`ui-button ${dirty || !flowId ? "ui-button-primary" : "disabled:opacity-100"}`} onClick={() => void save()} disabled={saving || (!dirty && !!flowId)} aria-busy={saving}>
           {saving ? "Guardando…" : !flowId ? "Crear conversación" : dirty ? "Guardar cambios" : "Guardado"}
         </button>
       </div>
@@ -269,7 +272,7 @@ export default function FlowEditor({
             </section>
           ))}
           <section id="probar" className="panel scroll-mt-4 rounded-xl p-5">{preview}</section>
-          {people && <section className="panel rounded-xl p-5">{people}</section>}
+          {people && <section id="resultados" className="panel scroll-mt-4 rounded-xl p-5"><h2 className="mb-4 text-base font-medium">Resultados</h2>{people}</section>}
         </div>
       )}
     </div>

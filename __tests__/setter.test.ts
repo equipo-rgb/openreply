@@ -25,7 +25,7 @@ describe("how much interest someone shows", () => {
   const read = (part: Partial<Signals>) =>
     readInterest({ resources: 0, clicks: 0, talked: false, openedInTalk: false, lastAt: ago(1).toISOString(), byHand: null, ai: null, ...part }, NOW);
   it("goes up with what they do", () => {
-    expect(read({})).toMatchObject({ level: "LOW", why: "Todavía no ha hecho nada" });
+    expect(read({})).toMatchObject({ level: "LOW", why: "Ha escrito, pero todavía no ha pedido ni abierto nada" });
     expect(read({ resources: 1 }).level).toBe("LOW");
     expect(read({ resources: 1, clicks: 1 })).toMatchObject({ level: "MEDIUM", why: "Ha pedido 1 recurso, ha abierto 1 enlace" });
     expect(read({ resources: 3, clicks: 2 }).level).toBe("HIGH");

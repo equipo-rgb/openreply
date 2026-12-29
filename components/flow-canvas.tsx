@@ -255,7 +255,7 @@ function Canvas({ draft, selected, covered, onSelect, onSteps, onStart, onChoose
                   window.setTimeout(() => void flow.fitView(WHOLE), 50);
                 }}
               >
-                Ordenar
+                Ordenar cajas
               </button>
             )}
           </Panel>

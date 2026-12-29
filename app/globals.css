@@ -231,6 +231,8 @@ select:focus-visible {
   height: 2.75rem;
   background-clip: content-box;
   border-block: 10px solid transparent;
+  /* The border is taller than it is wide, so each axis has its own radius. */
+  border-radius: 12px / 22px;
 }
 .dia-ui .ui-switch > span { top: 4px; }
 .dia-ui .ui-skip-link {

@@ -126,7 +126,7 @@ export async function listContacts(
     contact.resources.push({ id: row.automationId, name, times: row._count._all });
     contact.asked += row._count._all;
     contact.times += row._count._all;
-    came(contact, row._min.createdAt, name);
+    came(contact, row._min.createdAt, `Campaña «${name}»`);
     seen(contact, row._max.createdAt);
   }
   for (const row of names) person(row.instagramAccountId, row.commenterId).contact.name = row.commenterName;
@@ -138,7 +138,7 @@ export async function listContacts(
     // The others begin on their own: nobody came for them.
     if (run.flow.trigger === "KEYWORD" || run.flow.trigger === "STORY") contact.times += 1;
     draft.given.push(...readAnswers(run.answers));
-    came(contact, run.createdAt, run.flow.name);
+    came(contact, run.createdAt, `Conversación «${run.flow.name}»`);
     seen(contact, run.updatedAt);
   }
   for (const row of links) {

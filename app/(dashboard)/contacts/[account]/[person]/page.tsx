@@ -142,8 +142,8 @@ export default function ContactPage() {
             </dl>
             <p className="mt-3 border-t border-border pt-3 text-xs text-muted">
               {contact.openUntil
-                ? `OpenReply todavía le puede escribir solo, hasta el ${new Date(contact.openUntil).toLocaleString("es-ES", { weekday: "long", hour: "2-digit", minute: "2-digit" })}.`
-                : "OpenReply ya no le puede escribir solo: Instagram da 24 horas desde su último mensaje. Tú a mano sí."}
+                ? `Las respuestas automáticas le pueden llegar hasta el ${new Date(contact.openUntil).toLocaleString("es-ES", { weekday: "long", hour: "2-digit", minute: "2-digit" })}.`
+                : "Ya no le llegan respuestas automáticas: Instagram da 24 horas desde su último mensaje. Tú sí le puedes escribir a mano."}
             </p>
           </section>
 

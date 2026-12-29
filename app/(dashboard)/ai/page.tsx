@@ -82,10 +82,22 @@ export default function AiPage() {
       <p className="max-w-2xl text-sm text-muted">
         La IA contesta dentro de tus conversaciones, donde pongas la caja «Contesta la IA».
       </p>
-      <div className="flex flex-wrap gap-2">
-        <button type="button" className={`ui-button ${shown === "approve" ? "ui-button-primary" : ""}`} aria-pressed={shown === "approve"} onClick={() => setTab("approve")}>Por aprobar ({pending.length})</button>
-        <button type="button" className={`ui-button ${shown === "questions" ? "ui-button-primary" : ""}`} aria-pressed={shown === "questions"} onClick={() => setTab("questions")}>No supo contestar ({questions.length})</button>
-        <button type="button" className={`ui-button ${shown === "setup" ? "ui-button-primary" : ""}`} aria-pressed={shown === "setup"} onClick={() => setTab("setup")}>Configurar</button>
+      <div className="flex overflow-x-auto border-b border-border">
+        {([
+          ["approve", "Por aprobar", pending.length],
+          ["questions", "No supo contestar", questions.length],
+          ["setup", "Configurar", 0],
+        ] as const).map(([id, title, count]) => (
+          <button
+            key={id}
+            type="button"
+            aria-pressed={shown === id}
+            onClick={() => setTab(id)}
+            className={`min-h-11 shrink-0 border-b-2 px-2 text-sm sm:px-4 ${shown === id ? "border-accent font-medium" : "border-transparent text-muted hover:text-foreground"}`}
+          >
+            {title}{count > 0 && ` (${count})`}
+          </button>
+        ))}
       </div>
       {error && <p role="alert" className="rounded-xl border border-error/30 bg-error/10 p-4 text-sm">{error}</p>}
 

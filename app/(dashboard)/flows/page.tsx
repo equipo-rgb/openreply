@@ -100,17 +100,20 @@ export default function FlowsPage() {
                       ].filter(Boolean).join(" · ")}
                 </span>
               </Link>
-              <FlowSwitch
-                id={flow.id}
-                name={flow.name}
-                isActive={flow.isActive}
-                onError={setError}
-                onChanged={(isActive, found) => {
-                  setError(null);
-                  setClashes(found);
-                  setFlows((current) => current?.map((row) => (row.id === flow.id ? { ...row, isActive } : row)) ?? null);
-                }}
-              />
+              <div className="ml-auto flex items-center gap-4">
+                <Link href={`/flows/${flow.id}`} className="ui-button" aria-label={`Editar ${flow.name}`}>Editar</Link>
+                <FlowSwitch
+                  id={flow.id}
+                  name={flow.name}
+                  isActive={flow.isActive}
+                  onError={setError}
+                  onChanged={(isActive, found) => {
+                    setError(null);
+                    setClashes(found);
+                    setFlows((current) => current?.map((row) => (row.id === flow.id ? { ...row, isActive } : row)) ?? null);
+                  }}
+                />
+              </div>
             </li>
           );
         })}

@@ -59,5 +59,5 @@ export function readInterest(signals: Signals, now = Date.now()): Reading {
 
 const sentence = (reading: Reading): Reading => ({
   ...reading,
-  why: reading.why ? reading.why[0].toUpperCase() + reading.why.slice(1) : "Todavía no ha hecho nada",
+  why: reading.why ? reading.why[0].toUpperCase() + reading.why.slice(1) : "Ha escrito, pero todavía no ha pedido ni abierto nada",
 });
