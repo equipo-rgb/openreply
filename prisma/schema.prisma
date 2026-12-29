@@ -576,9 +576,11 @@ model FlowContact {
 /// What the AI may say for an account, and its limits.
 model AiSettings {
   instagramAccountId String   @id
-  /// Encrypted like the Instagram tokens. Without it, ANTHROPIC_API_KEY.
-  apiKey             String?
-  apiKeyHint         String?
+  /// The permission given to OpenReply in the Claude Console. Not secret:
+  /// without our signature these identifiers open nothing.
+  claudeRuleId         String?
+  claudeOrganizationId String?
+  claudeWorkspaceId    String?
   model              String   @default("claude-sonnet-5-6")
   /// Off: every answer waits for someone to approve it.
   autoSend           Boolean  @default(false)
@@ -595,6 +597,16 @@ model AiSettings {
   updatedAt          DateTime @updatedAt
 
   instagramAccount InstagramAccount @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
+}
+
+/// What OpenReply signs with to identify itself to Claude. A single row.
+model AiIdentity {
+  id         String   @id
+  kid        String
+  /// Encrypted like the Instagram tokens.
+  privateKey String
+  publicJwk  Json
+  createdAt  DateTime @default(now())
 }
 
 /// Spend per day, in millionths of a dollar. Includes the tests in the editor.

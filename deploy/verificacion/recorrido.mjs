@@ -277,19 +277,27 @@ async function inteligencia(e) {
   const flujo = (await web("/api/flows", "POST", { instagramAccountId: "a1", name: "Con IA", trigger: "KEYWORD", keywords: ["HABLAMOS"], wholeWordMatch: true, steps: pasosIa })).data;
   const sinClave = await web(`/api/flows/${flujo.id}`, "PATCH", { isActive: true });
   assert.equal(sinClave.estado, 409);
-  assert.match(sinClave.error, /clave de Claude/);
+  assert.match(sinClave.error, /conectar la IA con Claude/);
 
-  const { settings } = (await web("/api/ai/settings")).data[0];
-  const mala = await web("/api/ai/settings", "PUT", { account: "a1", apiKey: "sk-ant-mala" });
+  const { settings, identity } = (await web("/api/ai/settings")).data[0];
+  assert.deepEqual(identity, { issuer: BASE, subject: "openreply:a1", audience: "https://api.anthropic.com" });
+  const publica = await (await fetch(`${BASE}/.well-known/jwks.json`)).json();
+  assert.equal(publica.keys.length, 1);
+  assert.equal(publica.keys[0].d, undefined, "la clave privada no se publica");
+  const codigos = "Rule fdrl_prueba\nOrganization 11111111-2222-4333-8444-555555555555";
+  const incompleta = await web("/api/ai/settings", "PUT", { account: "a1", connect: "fdrl_prueba" });
+  assert.equal(incompleta.estado, 400);
+  assert.match(incompleta.error, /falta algo/);
+  const mala = await web("/api/ai/settings", "PUT", { account: "a1", connect: codigos.replace("fdrl_prueba", "fdrl_otra") });
   assert.equal(mala.estado, 400);
-  assert.match(mala.error, /no reconoce esa clave/);
-  const puesta = await web("/api/ai/settings", "PUT", { account: "a1", apiKey: "sk-ant-prueba", settings: { ...settings, about: "Enseñamos a usar la IA. Las mentorías son los domingos.", faq: "¿Hace falta programar? No.", voice: "De tú y con frases cortas." } });
+  assert.match(mala.error, /todavía no deja entrar/);
+  const puesta = await web("/api/ai/settings", "PUT", { account: "a1", connect: codigos, settings: { ...settings, about: "Enseñamos a usar la IA. Las mentorías son los domingos.", faq: "¿Hace falta programar? No.", voice: "De tú y con frases cortas." } });
   assert.equal(puesta.estado, 200, JSON.stringify(puesta));
   assert.equal(puesta.data.missing, null);
-  assert.ok(!JSON.stringify(await web("/api/ai/settings")).includes("sk-ant-prueba"));
-  assert.ok(!(await q(`select "apiKey" k from "AiSettings"`))[0].k.includes("sk-ant"));
+  assert.equal(puesta.data.connected, true);
+  assert.ok(!(await q(`select "privateKey" k from "AiIdentity"`))[0].k.includes("PRIVATE"), "se guarda cifrada");
   assert.equal((await web(`/api/flows/${flujo.id}`, "PATCH", { isActive: true })).estado, 200);
-  ok("la IA no se puede activar sin clave ni datos; la clave se comprueba, se cifra y no vuelve a salir");
+  ok("la IA no se puede activar sin conectar ni sin datos; se conecta sin clave, con la firma de OpenReply comprobada por Claude");
 
   const prueba = await web("/api/ai/try", "POST", { account: "a1", step: pasosIa[0], lines: [{ from: "person", text: "tengo una empresa" }], first: true });
   assert.equal(prueba.data.exit, 1);

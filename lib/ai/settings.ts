@@ -2,7 +2,7 @@
 import { z } from "zod";
 import type { AiSettings } from "@/app/generated/prisma/client";
 import { prisma } from "@/lib/db/client";
-import { decryptToken } from "@/lib/meta/oauth";
+import { connectionOf } from "./claude";
 
 /** Dollars per million tokens, which is also millionths of a dollar per token. */
 export const MODELS = {
@@ -54,14 +54,9 @@ export function defaults(username: string): AiSettingsInput {
   };
 }
 
-export function readKey(settings: Pick<AiSettings, "apiKey"> | null): string | null {
-  // Never one from the server: each account pays for its own.
-  return settings?.apiKey ? decryptToken(settings.apiKey) : null;
-}
-
 /** Why the AI cannot be switched on yet, in the words the owner reads. */
 export function whatIsMissing(settings: AiSettings | null): string | null {
-  if (!readKey(settings)) return "Falta la clave de Claude. Ponla en la página IA.";
+  if (!connectionOf(settings)) return "Falta conectar la IA con Claude. Se hace en la página IA.";
   if (!settings?.about.trim()) return "La IA todavía no sabe nada de ti. Cuéntaselo en la página IA.";
   return null;
 }

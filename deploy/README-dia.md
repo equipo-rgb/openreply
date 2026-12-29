@@ -70,9 +70,21 @@ Propio de D-IA: `lib/ai/`, `lib/contacts/`, `lib/flows/ai-*.ts`, pantallas `/ai`
 `/contacts`. La migración `20261229180000_contacts_ai` solo añade tablas y columnas,
 así que la versión anterior sigue funcionando sobre la misma base.
 
-- **La clave es de cada cuenta.** Se crea en la consola de Claude, se pega en `/ai` y
-  se guarda cifrada con `ENCRYPTION_KEY`. No se lee ninguna del servidor. Una
-  suscripción de Claude no sirve: hace falta saldo de API.
+- **Se conecta con Claude sin claves** (`lib/ai/claude.ts`), con lo que Anthropic llama
+  [Workload Identity Federation](https://platform.claude.com/docs/en/manage-claude/workload-identity-federation).
+  OpenReply firma una nota de cinco minutos, Claude comprueba la firma con la clave
+  pública de `/.well-known/jwks.json` y devuelve un pase temporal que se renueva solo.
+  - Un administrador de la organización da el permiso una vez en la consola de Claude
+    (Connect workload, Custom OIDC) con los tres datos que enseña `/ai`, y lo puede
+    retirar allí. El «Subject» es distinto para cada cuenta de Instagram y tiene que
+    copiarse entero: es lo que impide que otra cuenta use ese permiso.
+  - `NEXTAUTH_URL` tiene que ser la dirección pública con https, la misma en `web` y en
+    `worker`. Si cambia, hay que volver a conectar.
+  - La clave privada se guarda cifrada con `ENCRYPTION_KEY` en la tabla `AiIdentity`.
+- **Quién lo paga.** El saldo de API de esa organización. Los planes Max, Ultra y Team
+  incluyen [saldo mensual](https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers)
+  que hay que activar. Entrar con el usuario de la suscripción para contestar a otras
+  personas no está permitido por Anthropic, así que no se ofrece.
 - **Cómo contesta.** Espera un rato al azar entre el mínimo y el máximo elegidos (de
   45 a 150 segundos de fábrica) y responde de una vez a todo lo que se haya escrito
   mientras. Solo puede hacer cuatro cosas: contestar, elegir una salida de la caja,

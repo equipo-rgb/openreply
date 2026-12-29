@@ -11,8 +11,9 @@ ADD COLUMN     "tags" TEXT[] DEFAULT ARRAY[]::TEXT[];
 -- CreateTable
 CREATE TABLE "AiSettings" (
     "instagramAccountId" TEXT NOT NULL,
-    "apiKey" TEXT,
-    "apiKeyHint" TEXT,
+    "claudeRuleId" TEXT,
+    "claudeOrganizationId" TEXT,
+    "claudeWorkspaceId" TEXT,
     "model" TEXT NOT NULL DEFAULT 'claude-sonnet-5-6',
     "autoSend" BOOLEAN NOT NULL DEFAULT false,
     "about" TEXT NOT NULL DEFAULT '',
@@ -27,6 +28,17 @@ CREATE TABLE "AiSettings" (
     "updatedAt" TIMESTAMP(3) NOT NULL,
 
     CONSTRAINT "AiSettings_pkey" PRIMARY KEY ("instagramAccountId")
+);
+
+-- CreateTable
+CREATE TABLE "AiIdentity" (
+    "id" TEXT NOT NULL,
+    "kid" TEXT NOT NULL,
+    "privateKey" TEXT NOT NULL,
+    "publicJwk" JSONB NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "AiIdentity_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { defaults, overBudget, readKey, recordSpend, spentToday, whatIsMissing, type ModelId } from "@/lib/ai/settings";
+import { connectionOf } from "@/lib/ai/claude";
+import { defaults, overBudget, recordSpend, spentToday, whatIsMissing, type ModelId } from "@/lib/ai/settings";
 import { NoAnswer, think } from "@/lib/ai/think";
 import { prisma } from "@/lib/db/client";
 import { aiStepSchema } from "@/lib/flows/definition";
@@ -35,13 +36,13 @@ export async function POST(request: NextRequest) {
   if (!account) return fail("Esa cuenta de Instagram no está en este espacio", 404);
   const settings = account.aiSettings;
   const missing = whatIsMissing(settings);
-  const apiKey = readKey(settings);
-  if (missing || !settings || !apiKey) return fail(missing ?? "Falta configurar la IA.", 409);
+  const connection = connectionOf(settings);
+  if (missing || !settings || !connection) return fail(missing ?? "Falta configurar la IA.", 409);
   if (overBudget(settings, await spentToday(account.id)))
     return fail("Hoy ya se ha llegado al gasto máximo. Súbelo en la página IA o prueba mañana.", 409);
   try {
     const decision = await think({
-      apiKey,
+      connection,
       username: account.username,
       knowledge: { ...settings, model: settings.model as ModelId },
       step,

@@ -1,10 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { defaults, readKey, saveSettingsSchema, spentToday, whatIsMissing } from "@/lib/ai/settings";
-import { checkKey } from "@/lib/ai/think";
+import { checkConnection, connectionOf, ensureIdentity, identityOf, readIds } from "@/lib/ai/claude";
+import { defaults, saveSettingsSchema, spentToday, whatIsMissing } from "@/lib/ai/settings";
 import { prisma } from "@/lib/db/client";
 import { firstProblem } from "@/lib/flows/store";
-import { encryptToken } from "@/lib/meta/oauth";
 import { canManageWorkspace, getCurrentWorkspaceContext } from "@/lib/workspace-access";
 
 export const dynamic = "force-dynamic";
@@ -23,8 +22,8 @@ async function describeAccount(account: { id: string; username: string }) {
   return {
     account: { id: account.id, username: account.username },
     settings,
-    // The key itself never leaves the server.
-    key: readKey(saved) ? (saved?.apiKeyHint ?? "guardada") : null,
+    connected: connectionOf(saved) !== null,
+    identity: identityOf(account.id),
     spentCents: spent / 10_000,
     missing: whatIsMissing(saved),
   };
@@ -33,6 +32,8 @@ async function describeAccount(account: { id: string; username: string }) {
 export async function GET() {
   const context = await getCurrentWorkspaceContext();
   if (!context) return fail("Unauthorized", 401);
+  // Claude has to find our signature from the moment the steps are on screen.
+  await ensureIdentity();
   const accounts = await prisma.instagramAccount.findMany({
     where: { workspaceId: context.workspaceId },
     orderBy: { connectedAt: "desc" },
@@ -44,8 +45,8 @@ export async function GET() {
 const bodySchema = z.object({
   account: z.string().min(1),
   settings: saveSettingsSchema.optional(),
-  /** Only when it changes. Empty removes it. */
-  apiKey: z.string().trim().max(500).optional(),
+  /** What the Claude Console shows at the end, pasted as it comes. */
+  connect: z.string().max(5000).optional(),
 });
 
 export async function PUT(request: NextRequest) {
@@ -54,7 +55,7 @@ export async function PUT(request: NextRequest) {
   if (!canManageWorkspace(context.role)) return fail("Tu usuario no puede cambiar la IA.", 403);
   const parsed = bodySchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return fail(firstProblem(parsed.error), 400);
-  const { settings, apiKey } = parsed.data;
+  const { settings, connect } = parsed.data;
   const account = await prisma.instagramAccount.findFirst({
     where: { id: parsed.data.account, workspaceId: context.workspaceId },
     select: { id: true, username: true },
@@ -63,15 +64,16 @@ export async function PUT(request: NextRequest) {
 
   const saved = await prisma.aiSettings.findUnique({ where: { instagramAccountId: account.id } });
   const model = settings?.model ?? saved?.model ?? defaults(account.username).model;
-  if (apiKey) {
-    const problem = await checkKey(apiKey, model);
+  const ids = connect === undefined ? null : readIds(connect);
+  if (connect !== undefined && !ids)
+    return fail("Ahí falta algo. Tienen que estar el código que empieza por fdrl_ y el de tu organización, que es largo y con guiones.", 400);
+  if (ids) {
+    const problem = await checkConnection({ accountId: account.id, ...ids }, model);
     if (problem) return fail(problem, 400);
   }
   const data = {
     ...settings,
-    ...(apiKey === undefined
-      ? {}
-      : { apiKey: apiKey ? encryptToken(apiKey) : null, apiKeyHint: apiKey ? `termina en ${apiKey.slice(-4)}` : null }),
+    ...(ids && { claudeRuleId: ids.ruleId, claudeOrganizationId: ids.organizationId, claudeWorkspaceId: ids.workspaceId }),
   };
   await prisma.aiSettings.upsert({
     where: { instagramAccountId: account.id },

@@ -9,6 +9,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
 import type { AiStep } from "@/lib/flows/definition";
+import { claudeFor, isNotAllowed, type Connection } from "./claude";
 import { MODELS, type AiSettingsInput, type ModelId } from "./settings";
 
 const answerSchema = z.object({
@@ -194,7 +195,7 @@ export class NoAnswer extends Error {
 }
 
 export async function think({
-  apiKey,
+  connection,
   username,
   knowledge,
   step,
@@ -204,7 +205,7 @@ export async function think({
   person,
   onCost,
 }: {
-  apiKey: string;
+  connection: Connection;
   username: string;
   knowledge: Knowledge;
   step: Pick<AiStep, "text" | "options">;
@@ -216,10 +217,9 @@ export async function think({
   onCost: (costMicros: number) => Promise<void>;
 }): Promise<Decision> {
   const model = (knowledge.model in MODELS ? knowledge.model : "claude-sonnet-5-6") as ModelId;
-  const client = new Anthropic({ apiKey, timeout: 60_000, maxRetries: 2 });
   let response: Anthropic.Message;
   try {
-    response = await client.messages.create({
+    response = await claudeFor(connection).messages.create({
       model,
       max_tokens: 4000,
       output_config: { effort: "low", format: zodOutputFormat(answerSchema) },
@@ -230,8 +230,7 @@ export async function think({
       messages: [{ role: "user", content: transcript(lines, person, resources) }],
     });
   } catch (error) {
-    if (error instanceof Anthropic.AuthenticationError || error instanceof Anthropic.PermissionDeniedError)
-      throw new NoAnswer("La clave de Claude no funciona", true);
+    if (isNotAllowed(error)) throw new NoAnswer("Claude ya no deja entrar a OpenReply. Vuelve a conectarlo en la página IA", true);
     // Also what comes back when the account has run out of credit.
     if (error instanceof Anthropic.BadRequestError)
       throw new NoAnswer(/credit/i.test(error.message) ? "La cuenta de Claude se ha quedado sin saldo" : "Claude no ha aceptado la petición", true);
@@ -275,17 +274,4 @@ export function check(
     reason: answer.reason.trim().slice(0, 300),
     warning: findProblem(message, action, `${knowledge.about}\n${knowledge.faq}`),
   };
-}
-
-/** Free: asks for the model's card, which already needs a working key. */
-export async function checkKey(apiKey: string, model: string): Promise<string | null> {
-  try {
-    await new Anthropic({ apiKey, timeout: 15_000, maxRetries: 1 }).models.retrieve(model);
-    return null;
-  } catch (error) {
-    if (error instanceof Anthropic.AuthenticationError) return "Claude no reconoce esa clave. Cópiala entera, empieza por sk-ant-.";
-    if (error instanceof Anthropic.PermissionDeniedError || error instanceof Anthropic.NotFoundError)
-      return "Esa clave no puede usar el modelo elegido.";
-    return "No se ha podido hablar con Claude. Prueba otra vez en un momento.";
-  }
 }

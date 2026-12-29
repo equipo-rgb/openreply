@@ -56,7 +56,6 @@ import { pauseAfterHumanReplies } from "../lib/flows/human-reply";
 import { handleFlowMessage, readAnswers } from "../lib/flows/run";
 import { knownTags } from "../lib/flows/tags";
 import { RateLimitError } from "../lib/meta/client";
-import { encryptToken } from "../lib/meta/oauth";
 import { recipientTokens } from "../lib/tracking/server";
 
 const STEPS = [
@@ -106,6 +105,10 @@ describe.skipIf(!DATABASE_URL)("the AI in a conversation, on a real Postgres", (
       let body = "";
       request.on("data", (part) => (body += part));
       request.on("end", async () => {
+        if (request.url === "/v1/oauth/token") {
+          response.writeHead(200, { "content-type": "application/json" });
+          return response.end(JSON.stringify({ access_token: "pase", token_type: "Bearer", expires_in: 600 }));
+        }
         asked.push(JSON.parse(body));
         const { status = 200, stop = "end_turn", ...answer } = answers.shift() ?? { action: "reply", message: "¿Qué te gustaría hacer?" };
         await whileThinking?.();
@@ -158,7 +161,7 @@ describe.skipIf(!DATABASE_URL)("the AI in a conversation, on a real Postgres", (
     await state.db.aiSettings.deleteMany({});
     await state.db.flow.update({ where: { id: "f1" }, data: { isActive: true, steps: STEPS } });
     await state.db.aiSettings.create({
-      data: { instagramAccountId: "a1", apiKey: encryptToken("clave-de-prueba"), about: "Enseño IA", autoSend: true, intro: "Soy el asistente con IA de @cuentaprueba." },
+      data: { instagramAccountId: "a1", claudeRuleId: "fdrl_prueba", claudeOrganizationId: "org", about: "Enseño IA", autoSend: true, intro: "Soy el asistente con IA de @cuentaprueba." },
     });
   });
 
@@ -268,11 +271,11 @@ describe.skipIf(!DATABASE_URL)("the AI in a conversation, on a real Postgres", (
     ["the messages of the box", { maxMessages: 1 }, {}],
     ["the messages per person", {}, { maxPerPersonDay: 1 }],
     ["the budget of the day", {}, { dailyBudgetCents: 0 }],
-    ["the key", {}, { apiKey: null }],
+    ["the connection", {}, { claudeRuleId: null }],
   ])("goes to a person when it runs out of %s", async (_name, boxPart, settings) => {
     await state.db.flow.update({ where: { id: "f1" }, data: { steps: [{ ...STEPS[0], ...boxPart }, STEPS[1], STEPS[2]] } });
     await write("empezar");
-    if (Object.keys(settings)[0] !== "dailyBudgetCents" && Object.keys(settings)[0] !== "apiKey") {
+    if (Object.keys(settings)[0] !== "dailyBudgetCents" && Object.keys(settings)[0] !== "claudeRuleId") {
       await due();
       await write("otra cosa");
     }

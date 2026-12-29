@@ -7,7 +7,8 @@
  * to a person: nobody stays waiting for a machine that will not answer.
  */
 import { Prisma, type AiTurn } from "@/app/generated/prisma/client";
-import { overBudget, readKey, recordSpend, spentToday, defaults, type ModelId } from "@/lib/ai/settings";
+import { connectionOf } from "@/lib/ai/claude";
+import { overBudget, recordSpend, spentToday, defaults, type ModelId } from "@/lib/ai/settings";
 import { NoAnswer, think, type Decision, type Line } from "@/lib/ai/think";
 import { prisma } from "@/lib/db/client";
 import { sendDirectMessage } from "@/lib/instagram/provider";
@@ -152,8 +153,8 @@ async function consider(turn: Turn, step: AiStep): Promise<{ decision: Decision;
   const { run } = turn;
   const { instagramAccountId, contactId } = turn;
   const settings = await prisma.aiSettings.findUnique({ where: { instagramAccountId } });
-  const apiKey = readKey(settings);
-  if (!settings || !apiKey) throw new NoAnswer("La IA no tiene clave", true);
+  const connection = connectionOf(settings);
+  if (!settings || !connection) throw new NoAnswer("La IA no está conectada con Claude", true);
   if (overBudget(settings, await spentToday(instagramAccountId)))
     throw new NoAnswer("Se ha llegado al gasto máximo de hoy", true);
 
@@ -168,7 +169,7 @@ async function consider(turn: Turn, step: AiStep): Promise<{ decision: Decision;
     throw new NoAnswer("Ha llegado al máximo de mensajes por persona de hoy", true);
 
   const decision = await think({
-    apiKey,
+    connection,
     username: run.instagramAccount.username,
     knowledge: { ...settings, model: settings.model as ModelId },
     step,

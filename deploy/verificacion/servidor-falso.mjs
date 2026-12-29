@@ -1,6 +1,7 @@
 // Instagram falso: responde lo mínimo que la app necesita de la Graph API y
 // apunta todo lo que se envía. Solo para la verificación, solo en loopback.
 
+import { createPublicKey, verify } from "node:crypto";
 import { createServer } from "node:http";
 
 let llamadas = [];
@@ -18,14 +19,43 @@ const leer = (req) =>
     req.on("end", () => ok(cuerpo));
   });
 
+// El permiso que daría el dueño en la consola de Claude.
+const PERMISO = {
+  regla: "fdrl_prueba", organizacion: "11111111-2222-4333-8444-555555555555",
+  iss: "http://localhost:3000", sub: "openreply:a1", aud: "https://api.anthropic.com",
+};
+const usados = new Set();
+let pases = 0;
+
+// Cambia la nota firmada por OpenReply por un pase, comprobándola como lo hace
+// Claude: con la clave pública que sirve la propia web.
+async function entrar(cuerpo) {
+  const p = JSON.parse(cuerpo);
+  const no = [401, { type: "error", error: { type: "authentication_error", message: "Authentication failed" } }];
+  const [cabecera, datos, firma] = p.assertion.split(".");
+  const leido = (parte) => JSON.parse(Buffer.from(parte, "base64url"));
+  const { alg, kid } = leido(cabecera);
+  const nota = leido(datos);
+  const ahora = Date.now() / 1000;
+  if (p.grant_type !== "urn:ietf:params:oauth:grant-type:jwt-bearer" || p.federation_rule_id !== PERMISO.regla || p.organization_id !== PERMISO.organizacion) return no;
+  if (nota.iss !== PERMISO.iss || nota.sub !== PERMISO.sub || nota.aud !== PERMISO.aud) return no;
+  if (nota.iat > ahora + 5 || nota.exp < ahora || nota.exp - nota.iat > 3600 || usados.has(nota.jti)) return no;
+  const { jwks_uri } = await (await fetch(`${PERMISO.iss}/.well-known/openid-configuration`)).json();
+  const clave = (await (await fetch(jwks_uri)).json()).keys.find((k) => k.kid === kid);
+  if (alg !== "ES256" || !clave || clave.d) return no;
+  const buena = verify("sha256", Buffer.from(`${cabecera}.${datos}`), { key: createPublicKey({ key: clave, format: "jwk" }), dsaEncoding: "ieee-p1363" }, Buffer.from(firma, "base64url"));
+  if (!buena) return no;
+  usados.add(nota.jti);
+  pases += 1;
+  return [200, { access_token: "sk-ant-oat01-prueba", token_type: "Bearer", expires_in: 600 }];
+}
+
 // Claude falso: decide por lo último que ha escrito la persona.
-function claude(req, url, cuerpo) {
-  // Desde su versión 1, la librería manda la clave en «authorization».
-  const clave = req.headers["x-api-key"] ?? req.headers.authorization?.replace(/^Bearer /, "");
-  if (clave !== "sk-ant-prueba")
-    return [401, { type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } }];
-  if (url.pathname.startsWith("/claude/v1/models/"))
-    return [200, { type: "model", id: url.pathname.split("/").at(-1), display_name: "Falso", created_at: "2026-01-01T00:00:00Z" }];
+async function claude(req, url, cuerpo) {
+  if (url.pathname === "/claude/v1/oauth/token") return entrar(cuerpo);
+  if (req.headers.authorization !== "Bearer sk-ant-oat01-prueba" || req.headers["x-api-key"])
+    return [401, { type: "error", error: { type: "authentication_error", message: "invalid token" } }];
+  if (url.pathname === "/claude/v1/messages/count_tokens") return [200, { input_tokens: 8 }];
   const { model, messages } = JSON.parse(cuerpo);
   const ultimo = messages[0].content.match(/<persona>[^<]*/g)?.at(-1) ?? "";
   const respuesta = { action: "reply", exit: 0, message: "¿Qué te gustaría montar?", learned: [], tags: [], reason: "Falta saber qué busca" };
@@ -48,7 +78,7 @@ createServer(async (req, res) => {
     res.end(JSON.stringify(dato));
   };
 
-  if (url.pathname === "/__log") return json(200, { llamadas, salidas });
+  if (url.pathname === "/__log") return json(200, { llamadas, salidas, pases });
   if (url.pathname === "/__vaciar") {
     llamadas = [];
     return json(200, {});
@@ -66,7 +96,7 @@ createServer(async (req, res) => {
     return json(200, {});
   }
 
-  if (url.pathname.startsWith("/claude/")) return json(...claude(req, url, cuerpo));
+  if (url.pathname.startsWith("/claude/")) return json(...(await claude(req, url, cuerpo)));
 
   // /graph.instagram.com/v25.0/<nodo>/<borde>
   const [host, ...resto] = url.pathname.split("/").filter(Boolean);

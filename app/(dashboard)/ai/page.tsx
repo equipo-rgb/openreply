@@ -9,7 +9,8 @@ import type { Line } from "@/lib/ai/think";
 interface AccountAi {
   account: { id: string; username: string };
   settings: AiSettingsInput;
-  key: string | null;
+  connected: boolean;
+  identity: { issuer: string; subject: string; audience: string };
   spentCents: number;
   missing: string | null;
 }
@@ -159,9 +160,20 @@ function PendingCard({ turn, onDone }: { turn: Pending; onDone: () => void }) {
   );
 }
 
+function Copy({ label, value }: { label: string; value: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <span className="w-24 text-xs text-muted">{label}</span>
+      <code className="min-w-0 flex-1 basis-48 select-all break-all rounded-lg bg-surface-hover px-3 py-2 text-xs">{value}</code>
+      <button type="button" className="ui-button" aria-label={`Copiar ${label}`} onClick={() => void navigator.clipboard.writeText(value).then(() => setCopied(true), () => {})}>{copied ? "Copiado" : "Copiar"}</button>
+    </div>
+  );
+}
+
 function AccountForm({ data, onSaved }: { data: AccountAi; onSaved: (data: AccountAi) => void }) {
   const [settings, setSettings] = useState(data.settings);
-  const [apiKey, setApiKey] = useState("");
+  const [pasted, setPasted] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const set = (part: Partial<AiSettingsInput>) => {
@@ -170,7 +182,7 @@ function AccountForm({ data, onSaved }: { data: AccountAi; onSaved: (data: Accou
   };
   const dirty = JSON.stringify(settings) !== JSON.stringify(data.settings);
 
-  async function send(body: { settings?: AiSettingsInput; apiKey?: string }, done: string) {
+  async function send(body: { settings?: AiSettingsInput; connect?: string }, done: string) {
     setBusy(true);
     setMessage(null);
     try {
@@ -182,7 +194,7 @@ function AccountForm({ data, onSaved }: { data: AccountAi; onSaved: (data: Accou
       const payload = await response.json();
       if (!payload.success) throw new Error(payload.error);
       onSaved(payload.data);
-      setApiKey("");
+      setPasted("");
       setMessage({ ok: true, text: done });
     } catch (error) {
       setMessage({ ok: false, text: error instanceof Error && error.message ? error.message : "No se ha podido guardar." });
@@ -219,17 +231,30 @@ function AccountForm({ data, onSaved }: { data: AccountAi; onSaved: (data: Accou
 
       <section className="panel space-y-4 rounded-xl p-5">
         <h2 className="text-base font-medium">1. Conéctala con Claude</h2>
-        <ol className="list-decimal space-y-1 pl-5 text-sm">
-          <li>Entra en <a className="font-medium text-accent underline" href="https://platform.claude.com/settings/keys" target="_blank" rel="noreferrer">la página de claves de Claude</a>.</li>
-          <li>Crea una clave y cópiala entera. Empieza por sk-ant.</li>
-          <li>Pégala aquí. Se guarda cifrada y no se vuelve a enseñar.</li>
-        </ol>
-        <p className="text-sm text-muted">Se paga aparte, según lo que contestes. Tu suscripción de Claude no sirve para esto.</p>
-        {data.key && <p className="text-sm text-success">✓ Conectada. Tu clave {data.key}.</p>}
-        <form className="flex flex-wrap gap-2" onSubmit={(event) => { event.preventDefault(); void send({ apiKey }, "Clave guardada: funciona."); }}>
-          <input className="ui-field min-w-0 flex-1 basis-56" type="password" autoComplete="off" aria-label="Clave de Claude" placeholder={data.key ? "Pega otra para cambiarla" : "sk-ant-…"} value={apiKey} onChange={(event) => setApiKey(event.target.value)} />
-          <button className="ui-button" disabled={busy || !apiKey.trim()}>Comprobar y guardar</button>
-        </form>
+        <p className="text-sm text-muted">Sin claves: le das permiso a OpenReply una sola vez, desde tu cuenta de Claude, y se lo puedes quitar allí cuando quieras.</p>
+        {data.connected && <p className="text-sm text-success">✓ Conectada con Claude.</p>}
+        <details open={!data.connected} className="space-y-4">
+          <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium">{data.connected ? "Volver a conectarla" : "Cómo se hace, son 3 pasos"}</summary>
+          <ol className="list-decimal space-y-5 pl-5 text-sm">
+            <li>
+              Abre <a className="font-medium text-accent underline" href="https://platform.claude.com/keys/workload-identity" target="_blank" rel="noreferrer">los permisos de Claude</a>, pulsa «Connect workload» y elige «Custom OIDC».
+            </li>
+            <li className="space-y-3">
+              <p>Copia allí estos tres datos, cada uno en su casilla.</p>
+              <Copy label="Issuer URL" value={data.identity.issuer} />
+              <Copy label="Subject" value={data.identity.subject} />
+              <Copy label="Audience" value={data.identity.audience} />
+            </li>
+            <li className="space-y-3">
+              <p>Al terminar, Claude te enseña unos códigos. Cópialos todos y pégalos aquí, da igual el orden.</p>
+              <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); void send({ connect: pasted }, "Conectada: Claude ya deja entrar a OpenReply."); }}>
+                <textarea className="ui-field field-sizing-content" rows={3} maxLength={5000} aria-label="Lo que te ha dado Claude" placeholder="fdrl_…" value={pasted} onChange={(event) => setPasted(event.target.value)} />
+                <button className="ui-button ui-button-primary" disabled={busy || !pasted.trim()}>Conectar</button>
+              </form>
+            </li>
+          </ol>
+        </details>
+        <p className="text-sm text-muted">Lo que conteste se paga con el saldo de Claude para programas. Los planes Max, Ultra y Team traen saldo cada mes para esto: se activa en Claude, en Ajustes, Facturación.</p>
       </section>
 
       <section className="panel space-y-5 rounded-xl p-5">
