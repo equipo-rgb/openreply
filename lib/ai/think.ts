@@ -144,8 +144,9 @@ const NOT_FRENCH = /ñ|(?<!\p{L})(?:cómo|como|ha|han|hay|para|por|los|ahora|cua
 const SPANISH =
   /[ñ¿¡]|(?<!\p{L})(?:que|qué|de|del|el|la|los|las|en|es|un|una|lo|te|tu|tú|sin|problema|para|por|con|si|sí|ya|más|cómo|gracias|hola|genial|guay|vale|perfecto|claro|bueno|puedes|puedo|quieres|tienes|eres|eso|esto|está|son|va|hace|falta|no|me|a|y|o|al|le|se|como|cuando|donde|habeis|habéis|has|he|pero|algo|ni|muy|todo|puede|pueden|podemos|bastante|principio|mucho|mucha|poco|alguien|así|asi|entonces|estar|tener|hacer|empezar|aprender|trabajo|negocio|tienda|tarea|tareas|pues|vamos|cuenta|gusta|gustaría|gustaria|prefieres|probado|todavía|todavia|siempre|después|despues|luego|otro|otra|hemos|aunque|mismo|misma|días|dia|día|tiempo|aún|sigue|sigues|llevas|dices|usas|haces|ahora|aqui|aquí|porque|tengo|tiene|estoy|estas|estás|esta|soy|hay|nos|os|cual|cuál|quien|quién|veces|tambien|también|buenas|dime|cuentame|cuéntame|mira|hasta|desde|este|ese|necesito|necesitas|necesita|saber|sabes|tranqui|tranquilo|tranquila|quiero|quiere|queréis|quereis|enseño|enseñarte|miro|mirarlo|escribo|escribes|escríbeme|escribeme|contarme|ayudo|ayudar|ayudarte|empiezo|empieza|empezamos|empresa|primero|mejor|buena|buenos|mañana|semana|enlace|dedicas|dedica|dedicáis|dedicais|llamas|vídeos|videos|nada|nunca|normal|código|codigo|programar)(?!\p{L})/giu;
 
-/** «Tengo 2 preguntas»: says nothing about what is on offer. */
-const HARMLESS = /(?<![\p{L}\p{N}.,])(?:[1-9]|dos|tres)\s+(?:preguntas?|cosas?|cositas?|opciones)(?!\p{L})/giu;
+/** «Tengo 2 preguntas» or «un hueco que cuesta llenar»: says nothing about what is on offer. */
+const HARMLESS =
+  /(?<![\p{L}\p{N}.,])(?:[1-9]|dos|tres)\s+(?:preguntas?|cosas?|cositas?|opciones)(?!\p{L})|(?<!(?<!\p{L})no\s+(?:(?:te|le|os)\s+)?)(?<!\p{L})cuestan?\s+(?:llenar|contestar|responder|empezar|arrancar|encontrar|organizar|seguir|mantener|sacar|llevar|cuadrar|recuperar)(?!\p{L})/giu;
 /** Money, figures and promises: what only the owner can put into words. Without accents: see `fold`. */
 const SENSITIVE = [
   /[\p{N}\p{Sc}%]/u,

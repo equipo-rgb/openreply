@@ -58,6 +58,9 @@ describe("what the AI may say", () => {
     expect(findProblem("Tengo 2 preguntas para ti", "reply", "")).toBeNull();
     expect(findProblem("Cómo les contestáis ahora, a mano uno a uno?", "reply", "")).toBeNull();
     expect(findProblem("Sin problema!", "reply", "")).toBeNull();
+    expect(findProblem("Vale, cada cita que se pierde es un hueco que cuesta llenar. Cómo lo haces ahora?", "reply", "")).toBeNull();
+    expect(findProblem("No te cuesta empezar, y luego ya vemos", "reply", "")).toContain("no son tuyas");
+    expect(findProblem("Eso cuesta llevarlo 90 al mes", "reply", "")).not.toBeNull();
     expect(findProblem("Siendo dos, uno entra sin nada", "reply", "")).toContain("dinero");
     expect(findProblem("Si tu es la, on te les rend", "reply", "")).toBe("No parece español");
     expect(findProblem("No, no hace falta saber programar. ¿A qué te dedicas?", "reply", "")).toBeNull();

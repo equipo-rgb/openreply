@@ -663,6 +663,96 @@ async function audiosRecibidos() {
   ok("los audios que manda la gente se escuchan, siguen como un texto y salen en su ficha; los que no se entienden pasan a una persona");
 }
 
+// Un formulario de principio a fin: botón, respuestas, plan escrito por Claude y llamada.
+async function formularios() {
+  const cookie = "authjs.session-token=sesion-de-prueba";
+  const web = async (ruta, metodo = "GET", dato, cabeceras = { cookie }) => {
+    const r = await fetch(`${BASE}${ruta}`, { method: metodo, headers: { ...cabeceras, "content-type": "application/json" }, body: dato && (typeof dato === "string" ? dato : JSON.stringify(dato)) });
+    return { estado: r.status, ...(await r.json()) };
+  };
+  const mensajes = async () => (await enviados()).filter((l) => l.borde === "messages").map((l) => l.enviado.message);
+  const id = "formdeprueba";
+  const pregunta = (id, type, title, name, resto = {}) => ({ id, type, title, name, ...resto });
+  const contenido = {
+    title: "Tu plan para meter la IA en tu negocio", intro: "Cuéntame cómo trabajas y te digo por dónde empezar.",
+    questions: [
+      pregunta("negocio", "text", "¿A qué se dedica tu negocio?", "A qué se dedica"),
+      pregunta("horas", "one", "¿Cuántas horas a la semana se te van?", "Horas a la semana", { options: [{ label: "De 5 a 10", hours: [5, 10] }, { label: "Más de 20", hours: [20, null] }] }),
+      pregunta("herramientas", "many", "¿Con qué trabajas cada día?", "Con qué trabaja", { options: [{ label: "WhatsApp" }, { label: "Excel" }], other: true }),
+      pregunta("cuando", "one", "¿Para cuándo lo quieres?", "Para cuándo", { options: [{ label: "Cuanto antes" }, { label: "Solo estoy mirando" }] }),
+      pregunta("nombre", "name", "Tu nombre", "Nombre"),
+      pregunta("correo", "email", "Tu correo", "Correo"),
+    ],
+    fit: [{ question: "cuando", answers: ["Cuanto antes"] }],
+    accept: { text: "Acepto que guardes estas respuestas.", url: "https://ejemplo.test/privacidad" },
+    calendar: { title: "¿Lo vemos con tu caso delante?", text: "Elige un hueco.", url: "" },
+    otherwise: { title: "¿Quieres hacerlo tú?", text: "Lo vemos en directo.", button: "Ver las mentorías", url: "https://ejemplo.test/mentorias" },
+  };
+  await q(`insert into "LeadForm"(id,"instagramAccountId",name,content,playbook,"updatedAt") values($1,'a1','Tu plan',$2,'Primero lo que más se repite',now())`, [id, JSON.stringify(contenido)]);
+  const sinSesion = await fetch(`${BASE}/api/forms`, { redirect: "manual" });
+  assert.ok(sinSesion.status >= 300 && sinSesion.status < 500, `formularios sin sesión: ${sinSesion.status}`);
+  assert.equal((await web(`/api/forms/${id}`, "PATCH", { isActive: true, calendarUrl: "https://cal.com/prueba/llamada" })).estado, 200);
+  const { secret } = (await web(`/api/forms/${id}`, "PATCH", { newCalendarSecret: true })).data;
+  const flujo = await web("/api/flows", "POST", {
+    instagramAccountId: "a1", name: "Con formulario", trigger: "KEYWORD", keywords: ["MIPLAN"], wholeWordMatch: true,
+    steps: [{ id: "p", type: "question", text: "Te preparo un plan?", saveAs: "Plan", options: [{ title: "Hacer mi plan", url: `${BASE}/f/${id}`, next: null }], next: null }],
+  });
+  assert.equal(flujo.estado, 201, JSON.stringify(flujo));
+  await web(`/api/flows/${flujo.data.id}`, "PATCH", { isActive: true });
+
+  const abrir = async (persona) => {
+    await falso("/__vaciar");
+    await escribir(persona, "miplan", `${persona}_1`);
+    const boton = JSON.stringify(await hasta(async () => (await mensajes())[0], "el botón del formulario")).match(/http[^"\\]*\/c\/[^"\\]+/)[0];
+    const [una, otra] = await Promise.all([1, 2].map(async () => destino(boton, "Mozilla/5.0 (iPhone) Instagram")));
+    assert.equal(una, otra, "abrirlo dos veces a la vez da el mismo");
+    assert.match(una, /\/plan\/[\w-]{32}$/);
+    return una.split("/").at(-1);
+  };
+  const respuestas = { negocio: "Una clínica dental", horas: "De 5 a 10", herramientas: ["WhatsApp", "Dentalink"], cuando: "Cuanto antes", nombre: "Laura Gil", correo: "laura@ejemplo.test" };
+  const token = await abrir("persona_f1");
+  const suyo = `/api/plan/${token}`;
+  assert.equal((await fetch(`${BASE}/plan/${token}`)).status, 200);
+  assert.equal((await web(suyo, "PUT", { answers: { negocio: "Una clínica dental" } })).estado, 200);
+  assert.equal((await web(suyo)).data.answers.negocio, "Una clínica dental", "se guarda a medias");
+  assert.equal((await web(suyo, "POST", { answers: respuestas, accepted: false, marketing: false })).estado, 400, "sin aceptar no se guarda");
+  const envios = await Promise.all([1, 2, 3].map(() => web(suyo, "POST", { answers: respuestas, accepted: true, marketing: false })));
+  assert.ok(envios.some((r) => r.estado === 200), JSON.stringify(envios));
+  const listo = await hasta(async () => { const { data } = await web(suyo); return data.status === "READY" && data; }, "el plan");
+  assert.deepEqual([listo.plan.steps.length, listo.hours, listo.name, listo.next.kind], [3, [20, 40], "Laura", "calendar"]);
+  assert.match(listo.next.url, /^https:\/\/cal\.com\/prueba\/llamada\?/);
+  assert.deepEqual(listo.answers, {}, "sus datos no vuelven a salir");
+  const { planes } = await falso("/__log");
+  assert.equal(planes.length, 1, "tres envíos a la vez, un plan");
+  assert.match(planes[0], /Una clínica dental/);
+  assert.doesNotMatch(planes[0], /Laura|laura@/, "a Claude no le llega quién es");
+  ok("un botón abre a cada persona su formulario, y al enviarlo Claude le escribe un plan y le sale el calendario");
+
+  const { r: ref } = (await q(`select id r from "LeadResponse" where token=$1`, [token]))[0];
+  const aviso = JSON.stringify({ triggerEvent: "BOOKING_CREATED", createdAt: new Date().toISOString(), payload: { uid: "cal_1", startTime: new Date(Date.now() + 3 * 86_400_000).toISOString(), metadata: { ref } } });
+  const firma = createHmac("sha256", secret).update(aviso).digest("hex");
+  assert.equal((await web(`/api/forms/${id}/calendar`, "POST", aviso, { "x-cal-signature-256": "0".repeat(64) })).estado, 401);
+  assert.equal((await web(`/api/forms/${id}/calendar`, "POST", aviso, { "x-cal-signature-256": firma })).estado, 200);
+  assert.ok((await web(suyo)).data.next.bookedFor);
+  const mira = await abrir("persona_f2");
+  assert.equal((await web(`/api/plan/${mira}`, "POST", { answers: { ...respuestas, nombre: "Andrés", cuando: "Solo estoy mirando" }, accepted: true, marketing: false })).estado, 200);
+  assert.equal((await hasta(async () => { const { data } = await web(`/api/plan/${mira}`); return data.status === "READY" && data; }, "el segundo plan")).next.kind, "link");
+  const nuevo = await abrir("persona_f3");
+  await q(`update "FlowRun" set "contactName"=case "contactId" when 'persona_f1' then 'laura.dental' when 'persona_f2' then 'andres.reformas' else 'nuria.fisio' end where "contactId" like 'persona_f_'`);
+  await q(`update "LeadResponse" set "contactName"=case "contactId" when 'persona_f1' then 'laura.dental' when 'persona_f2' then 'andres.reformas' else 'nuria.fisio' end`);
+  const { data: panel } = await web("/api/forms");
+  assert.deepEqual(panel[0].counts, { opened: 3, finished: 2, fit: 1, booked: 1 });
+  assert.match(JSON.stringify((await web("/api/contacts/a1/persona_f1")).data), /Que ninguna cita/);
+  await web(`/api/flows/${flujo.data.id}`, "PATCH", { isActive: false });
+  await web(`/api/forms/${id}`, "PATCH", { isActive: false });
+  assert.equal((await web(`/api/plan/${nuevo}`)).data.status, "CLOSED", "apagado no se puede empezar");
+  assert.equal((await web(suyo)).data.status, "READY", "y los planes hechos se siguen viendo");
+  await web(`/api/forms/${id}`, "PATCH", { isActive: true });
+  const estado = JSON.parse(readFileSync(ESTADO, "utf8"));
+  writeFileSync(ESTADO, JSON.stringify({ ...estado, ids: { ...estado.ids, plan: token, planOtro: mira, planNuevo: nuevo } }));
+  ok("la llamada reservada llega firmada, quien solo mira no ve el calendario y todo sale en su ficha");
+}
+
 if (fase === "preparar") {
   await q(`insert into "User"(id,email,"updatedAt") values('u1','prueba@ejemplo.test',now())`);
   await q(`insert into "Workspace"(id,name,"ownerId","updatedAt") values('w1','Espacio de prueba','u1',now())`);
@@ -822,6 +912,7 @@ if (fase === "verificar") {
   await inteligencia(e);
   await audiosYArranques(e);
   await audiosRecibidos();
+  await formularios();
 
   const { salidas } = await falso("/__log");
   console.log("  intentos de salida fuera de Instagram:", JSON.stringify([...new Set(salidas.map((s) => s.host))]));

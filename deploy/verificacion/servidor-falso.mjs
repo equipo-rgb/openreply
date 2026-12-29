@@ -27,6 +27,8 @@ const PERMISO = {
 const usados = new Set();
 let pases = 0;
 let pistas = [];
+// Lo que se le ha pedido a Claude para escribir cada plan.
+const planes = [];
 
 // Cambia la nota firmada por OpenReply por un pase, comprobándola como lo hace
 // Claude: con la clave pública que sirve la propia web.
@@ -51,6 +53,17 @@ async function entrar(cuerpo) {
   return [200, { access_token: "sk-ant-oat01-prueba", token_type: "Bearer", expires_in: 600 }];
 }
 
+// El plan que devuelve el Claude falso, siempre el mismo.
+const PLAN = {
+  title: "Que ninguna cita se quede sin contestar",
+  summary: "En tu clínica las citas se contestan a mano por WhatsApp y algunas quedan para el día siguiente.",
+  first: { task: "Contestar a quien pide cita", why: "Es lo que más se repite y lo que menos te necesita.", now: "Se contesta uno a uno entre pacientes.", then: "La IA prepara la respuesta y una persona la aprueba." },
+  steps: ["Esta semana", "Este mes", "En tres meses"].map((when) => ({ when, title: "Dejar escritas las respuestas", what: "Mira los últimos veinte mensajes y apunta qué se contesta en cada caso.", done: "Hay una hoja con los casos de siempre." })),
+  today: { title: "Escribe tus cinco respuestas", how: "Pega el texto en ChatGPT o Claude y rellena los corchetes.", prompt: "Ayúdame a contestar los WhatsApp de mi clínica dental. ".repeat(10) + "Mensajes: [pega aquí]" },
+  avoid: [{ mistake: "Pegar datos de pacientes en una IA gratuita.", instead: "Bórralos antes." }, { mistake: "Dejar que conteste sola el primer día.", instead: "Que alguien lo revise." }],
+  decide: ["¿Quién aprueba las respuestas?", "¿Dónde está la agenda buena?"],
+};
+
 // Claude falso: decide por lo último que ha escrito la persona.
 async function claude(req, url, cuerpo) {
   if (url.pathname === "/claude/v1/oauth/token") return entrar(cuerpo);
@@ -58,6 +71,13 @@ async function claude(req, url, cuerpo) {
     return [401, { type: "error", error: { type: "authentication_error", message: "invalid token" } }];
   if (url.pathname === "/claude/v1/messages/count_tokens") return [200, { input_tokens: 8 }];
   const { model, messages } = JSON.parse(cuerpo);
+  if (messages[0].content.startsWith("<respuestas>")) {
+    planes.push(messages[0].content);
+    return [200, {
+      id: "msg_falso", type: "message", role: "assistant", model, stop_reason: "end_turn", stop_sequence: null,
+      content: [{ type: "text", text: JSON.stringify(PLAN) }], usage: { input_tokens: 1800, output_tokens: 2500 },
+    }];
+  }
   const ultimo = messages[0].content.match(/<persona>[^<]*/g)?.at(-1) ?? "";
   const respuesta = { action: "reply", exit: 0, message: "¿Qué te gustaría montar?", learned: [], tags: [], reason: "Falta saber qué busca", interest: { level: "no se sabe", why: "" }, unknown: "" };
   // «No me llega»: elige el recurso cuya palabra ha escrito, o pregunta.
@@ -92,7 +112,7 @@ createServer(async (req, res) => {
     res.end(JSON.stringify(dato));
   };
 
-  if (url.pathname === "/__log") return json(200, { llamadas, salidas, pases, pistas });
+  if (url.pathname === "/__log") return json(200, { llamadas, salidas, pases, pistas, planes });
   if (url.pathname === "/__vaciar") {
     llamadas = [];
     return json(200, {});
