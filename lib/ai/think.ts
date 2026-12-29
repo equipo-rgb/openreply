@@ -50,7 +50,7 @@ export interface Line {
   text: string;
 }
 
-type Knowledge = Pick<AiSettingsInput, "model" | "about" | "faq" | "voice" | "never">;
+export type Knowledge = Pick<AiSettingsInput, "model" | "about" | "faq" | "voice" | "never">;
 
 export function rules(username: string, knowledge: Knowledge): string {
   const part = (name: string, text: string) => (text.trim() ? `\n<${name}>\n${text.trim()}\n</${name}>` : "");
@@ -88,7 +88,7 @@ En unknown pones la pregunta de su último mensaje que no puedes contestar con l
 ${part("quien_es", knowledge.about)}${part("preguntas_frecuentes", knowledge.faq)}${part("como_habla", knowledge.voice)}${part("nunca", knowledge.never)}`;
 }
 
-type Task = Pick<AiStep, "text" | "options" | "ask">;
+export type Task = Pick<AiStep, "text" | "options" | "ask">;
 
 export function task(step: Task, tags: string[]): string {
   const ask = step.ask.length
@@ -144,8 +144,9 @@ const NOT_FRENCH = /ñ|(?<!\p{L})(?:cómo|como|ha|han|hay|para|por|los|ahora|cua
 const SPANISH =
   /[ñ¿¡]|(?<!\p{L})(?:que|qué|de|del|el|la|los|las|en|es|un|una|lo|te|tu|tú|sin|problema|para|por|con|si|sí|ya|más|cómo|gracias|hola|genial|guay|vale|perfecto|claro|bueno|puedes|puedo|quieres|tienes|eres|eso|esto|está|son|va|hace|falta|no|me|a|y|o|al|le|se|como|cuando|donde|habeis|habéis|has|he|pero|algo|ni|muy|todo|puede|pueden|podemos|bastante|principio|mucho|mucha|poco|alguien|así|asi|entonces|estar|tener|hacer|empezar|aprender|trabajo|negocio|tienda|tarea|tareas|pues|vamos|cuenta|gusta|gustaría|gustaria|prefieres|probado|todavía|todavia|siempre|después|despues|luego|otro|otra|hemos|aunque|mismo|misma|días|dia|día|tiempo|aún|sigue|sigues|llevas|dices|usas|haces|ahora|aqui|aquí|porque|tengo|tiene|estoy|estas|estás|esta|soy|hay|nos|os|cual|cuál|quien|quién|veces|tambien|también|buenas|dime|cuentame|cuéntame|mira|hasta|desde|este|ese|necesito|necesitas|necesita|saber|sabes|tranqui|tranquilo|tranquila|quiero|quiere|queréis|quereis|enseño|enseñarte|miro|mirarlo|escribo|escribes|escríbeme|escribeme|contarme|ayudo|ayudar|ayudarte|empiezo|empieza|empezamos|empresa|primero|mejor|buena|buenos|mañana|semana|enlace|dedicas|dedica|dedicáis|dedicais|llamas|vídeos|videos|nada|nunca|normal|código|codigo|programar)(?!\p{L})/giu;
 
-/** «Tengo 2 preguntas»: says nothing about what is on offer. */
-const HARMLESS = /(?<![\p{L}\p{N}.,])(?:[1-9]|dos|tres)\s+(?:preguntas?|cosas?|cositas?|opciones)(?!\p{L})/giu;
+/** «Tengo 2 preguntas» and a gap in someone's diary: neither says anything about what is on offer. */
+const HARMLESS =
+  /(?<![\p{L}\p{N}.,])(?:[1-9]|dos|tres)\s+(?:preguntas?|cosas?|cositas?|opciones)(?!\p{L})|(?<!\p{L})huecos?\s+que\s+cuestan?\s+llenar(?=\s*[.!?…]*\s*$)/giu;
 /** Money, figures and promises: what only the owner can put into words. Without accents: see `fold`. */
 const SENSITIVE = [
   /[\p{N}\p{Sc}%]/u,
@@ -224,11 +225,14 @@ export function findProblem(message: string, action: Decision["action"], knowled
 
 export function costOf(model: ModelId, usage: Anthropic.Usage): number {
   const price = MODELS[model];
+  // What is kept for an hour costs twice the input, not once and a quarter.
+  const hour = usage.cache_creation?.ephemeral_1h_input_tokens ?? 0;
   return Math.ceil(
     usage.input_tokens * price.input +
       usage.output_tokens * price.output +
       (usage.cache_read_input_tokens ?? 0) * price.cacheRead +
-      (usage.cache_creation_input_tokens ?? 0) * price.cacheWrite
+      ((usage.cache_creation_input_tokens ?? 0) - hour) * price.cacheWrite +
+      hour * price.input * 2
   );
 }
 
@@ -247,6 +251,9 @@ export async function askClaude<T extends z.ZodType>({
   system,
   content,
   shape,
+  effort = "low",
+  maxTokens = 4000,
+  timeoutMs,
   onCost,
 }: {
   connection: Connection;
@@ -254,19 +261,26 @@ export async function askClaude<T extends z.ZodType>({
   system: Anthropic.TextBlockParam[];
   content: string;
   shape: T;
+  effort?: "low" | "medium" | "high";
+  maxTokens?: number;
+  /** For long answers. The usual minute is plenty for a chat. */
+  timeoutMs?: number;
   /** Called as soon as it is known, also when the answer turns out unusable. */
   onCost: (costMicros: number) => Promise<void>;
 }): Promise<z.infer<T>> {
   const model = (wanted in MODELS ? wanted : "claude-sonnet-5-6") as ModelId;
   let response: Anthropic.Message;
   try {
-    response = await claudeFor(connection).messages.create({
-      model,
-      max_tokens: 4000,
-      output_config: { effort: "low", format: zodOutputFormat(shape) },
-      system,
-      messages: [{ role: "user", content }],
-    });
+    response = await claudeFor(connection).messages.create(
+      {
+        model,
+        max_tokens: maxTokens,
+        output_config: { effort, format: zodOutputFormat(shape) },
+        system,
+        messages: [{ role: "user", content }],
+      },
+      timeoutMs ? { timeout: timeoutMs, maxRetries: 1 } : undefined
+    );
   } catch (error) {
     if (isNotAllowed(error)) throw new NoAnswer("Claude ya no deja entrar a OpenReply. Vuelve a conectarlo en la página IA", true);
     // Also what comes back when the account has run out of credit.
@@ -317,7 +331,8 @@ export async function think({
     connection,
     model: knowledge.model,
     system: [
-      { type: "text", text: rules(username, knowledge), cache_control: { type: "ephemeral" } },
+      // An hour: people take their time to answer, and five minutes would pay for it whole every time.
+      { type: "text", text: rules(username, knowledge), cache_control: { type: "ephemeral", ttl: "1h" } },
       { type: "text", text: task(step, tags) },
     ],
     content: transcript(lines, person, resources, known),
