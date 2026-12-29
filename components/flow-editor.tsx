@@ -113,6 +113,7 @@ export default function FlowEditor({
 
   const change = (part: Partial<FlowDraft>) => {
     setSaved(null);
+    setError(null);
     setDirty(true);
     setDraft((current) => ({ ...current, ...part }));
   };
