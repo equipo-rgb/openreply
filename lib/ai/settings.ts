@@ -55,8 +55,8 @@ export function defaults(username: string): AiSettingsInput {
 }
 
 export function readKey(settings: Pick<AiSettings, "apiKey"> | null): string | null {
-  if (settings?.apiKey) return decryptToken(settings.apiKey);
-  return process.env.ANTHROPIC_API_KEY || null;
+  // Never one from the server: each account pays for its own.
+  return settings?.apiKey ? decryptToken(settings.apiKey) : null;
 }
 
 /** Why the AI cannot be switched on yet, in the words the owner reads. */

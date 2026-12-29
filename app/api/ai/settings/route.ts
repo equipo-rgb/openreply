@@ -24,7 +24,7 @@ async function describeAccount(account: { id: string; username: string }) {
     account: { id: account.id, username: account.username },
     settings,
     // The key itself never leaves the server.
-    key: readKey(saved) ? (saved?.apiKeyHint ?? "la del servidor") : null,
+    key: readKey(saved) ? (saved?.apiKeyHint ?? "guardada") : null,
     spentCents: spent / 10_000,
     missing: whatIsMissing(saved),
   };

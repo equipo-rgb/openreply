@@ -91,47 +91,25 @@ export async function enviosFallidos(desde: Date): Promise<FalloDM[]> {
   }));
 }
 
-export interface Propuesta {
-  cuenta: string;
-  persona: string | null;
-  respuesta: string | null;
-  motivo: string | null;
-  aviso: string | null;
-}
-
-export function textoPropuestas(lista: Propuesta[], direccion: string): string | null {
-  if (lista.length === 0) return null;
-  const lineas = [
-    lista.length === 1
-      ? "🤖 La IA tiene una respuesta esperando tu visto bueno:"
-      : `🤖 La IA tiene ${lista.length} respuestas esperando tu visto bueno:`,
-  ];
-  for (const p of lista) {
-    const quien = p.persona ? `@${paraSlack(p.persona)}` : "alguien sin nombre visible";
-    const que = p.respuesta ? `«${paraSlack(p.respuesta, 300)}»` : `sin mensaje. ${paraSlack(p.motivo ?? "")}`;
-    lineas.push(`   • Para ${quien} (@${paraSlack(p.cuenta)}): ${que}${p.aviso ? ` ⚠️ ${paraSlack(p.aviso)}` : ""}`);
-  }
-  lineas.push(`Apruébalas, cámbialas o contesta tú: ${direccion}/ai`);
-  return lineas.join("\n");
+/**
+ * Solo cuántas y de qué cuenta. El canal de Slack es uno para toda la
+ * instalación, así que lo que se ha escrito se lee dentro, cada uno lo suyo.
+ */
+export function textoPropuestas(cuentas: string[], direccion: string): string | null {
+  if (cuentas.length === 0) return null;
+  const total = cuentas.length;
+  const nombres = [...new Set(cuentas)].map((cuenta) => `@${paraSlack(cuenta)}`).join(", ");
+  return `🤖 ${nombres}: la IA tiene ${total === 1 ? "una respuesta" : `${total} respuestas`} esperando tu visto bueno. Míralo aquí: ${direccion}/ai`;
 }
 
 export async function avisarPropuestas() {
   const turnos = await prisma.aiTurn.findMany({
     where: { status: "REVIEW", alertedAt: null },
-    include: { run: { select: { contactName: true, instagramAccount: { select: { username: true } } } } },
+    select: { id: true, run: { select: { instagramAccount: { select: { username: true } } } } },
     orderBy: { createdAt: "asc" },
-    take: 20,
+    take: 100,
   });
-  const texto = textoPropuestas(
-    turnos.map((t) => ({
-      cuenta: t.run.instagramAccount.username,
-      persona: t.run.contactName,
-      respuesta: t.reply,
-      motivo: t.reason,
-      aviso: t.warning,
-    })),
-    getBaseUrl(),
-  );
+  const texto = textoPropuestas(turnos.map((t) => t.run.instagramAccount.username), getBaseUrl());
   if (!texto) return;
   const envio = await avisarASlack(texto);
   if (!envio.enviado) {

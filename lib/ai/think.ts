@@ -97,17 +97,48 @@ ${body || "(Todavía no se ha dicho nada.)"}
 ${last?.from === "person" ? "Elige qué hacer con lo último que ha escrito." : "Acaba de llegar aquí y no ha escrito nada nuevo. Dile lo que toque para seguir."}`;
 }
 
-const LINK = /https?:\/\/|www\.|\S+@\S+\.\S+|\b[\w-]+\.(?:com|es|net|org|io|app|ai|dev|link|me|co|eu|info)\b/i;
-const AMOUNT = /(?:[€$]\s?(\d[\d.,]*))|(?:(\d[\d.,]*)\s?(?:€|\$|%|euros?\b|eur\b|d[oó]lares\b|usd\b|por ciento))/gi;
+/** Anything shaped like an address, also with words Instagram would not link. */
+const LINK = /https?:|www\.|\S@\S|[\p{L}\p{N}-]+\.\p{L}{2,}|\b(?:punto|dot)\s+(?:com|es|net|org|io|app|ai)\b/iu;
+const HANDLE = /@[\w.]+/g;
+const PHONE = /\d(?:[\s().-]*\d){6,}/;
+const UNIT = "€|\\$|£|%|euros?|eur|usd|d[oó]lar(?:es)?|libras?|pesos?|pavos?|por ciento";
+const AMOUNT = new RegExp(`(?:[€$£]\\s?(\\d[\\d.,]*))|(?:(\\d[\\d.,]*)\\s?(?:${UNIT})(?![\\p{L}]))`, "giu");
+const MONEY = new RegExp(`(?<![\\p{L}])(?:${UNIT})(?![\\p{L}])`, "iu");
+/** Promises that only the owner can make. */
+const PROMISE = /(?<!\p{L})(gratis|gratuit[oa]s?|descuentos?|rebajas?|ofertas?|garant\p{L}+|reembolsos?|devoluci\p{L}+|devolvemos)(?!\p{L})/giu;
+const NUMBER = /\d[\d.,]*/g;
+const COUNTED = /(\d+)\s*(?:d[ií]as?|horas?|semanas?|meses|mes|años?|minutos?|plazas?)/giu;
 const digits = (text: string) => text.replace(/[.,]+$/, "").replace(/[.,]00?$/, "").replace(/[.,]/g, "");
+const amounts = (text: string) => [...text.matchAll(AMOUNT)].map((match) => digits(match[1] ?? match[2]));
 
-/** What a person should look at before this goes out. */
+/**
+ * What a person should look at before this goes out. When in doubt it asks:
+ * someone may be trying to have the account say something it never offered.
+ */
 export function findProblem(message: string, action: Decision["action"], knowledge: string): string | null {
   if (!message) return action === "reply" ? "No ha escrito nada" : null;
-  if (LINK.test(message)) return "Lleva un enlace o un correo";
-  const known = new Set((knowledge.match(/\d[\d.,]*/g) ?? []).map(digits));
-  for (const match of message.matchAll(AMOUNT))
-    if (!known.has(digits(match[1] ?? match[2]))) return `Habla de una cantidad que no le has contado: ${match[0].trim()}`;
+  const text = message.normalize("NFKC");
+  const known = knowledge.normalize("NFKC").toLowerCase();
+  if (LINK.test(text)) return "Lleva un enlace o un correo";
+  for (const [handle] of text.matchAll(HANDLE))
+    if (!known.includes(handle.toLowerCase().replace(/\.$/, ""))) return `Nombra una cuenta que no le has contado: ${handle}`;
+  if (PHONE.test(text)) return "Lleva algo que parece un teléfono";
+
+  const said = amounts(text);
+  const allowed = new Set(amounts(known));
+  const strange = said.find((amount) => !allowed.has(amount));
+  if (strange) return `Habla de una cantidad que no le has contado: ${strange}`;
+  // «Cien euros»: money without a figure to compare.
+  if (MONEY.test(text.replace(AMOUNT, " "))) return "Habla de dinero";
+  for (const [promise] of text.matchAll(PROMISE))
+    if (!known.includes(promise.toLowerCase())) return `Promete algo que no le has contado: ${promise}`;
+
+  const numbers = new Set((known.match(NUMBER) ?? []).map(digits));
+  const counted = new Set([...text.matchAll(COUNTED)].map((match) => match[1]));
+  for (const raw of text.match(NUMBER) ?? []) {
+    const number = digits(raw);
+    if (!numbers.has(number) && (number.length > 1 || counted.has(number))) return `Da un número que no le has contado: ${raw}`;
+  }
   if (new TextEncoder().encode(message).length > 700) return "Es demasiado largo";
   return null;
 }

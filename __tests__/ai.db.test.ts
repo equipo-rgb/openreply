@@ -228,7 +228,8 @@ describe.skipIf(!DATABASE_URL)("the AI in a conversation, on a real Postgres", (
     await write("empezar");
     await due();
     expect(sent()).toEqual([]);
-    expect(send.slack.mock.calls[0][0]).toContain("¿Qué te gustaría hacer?");
+    expect(send.slack.mock.calls[0][0]).toContain("@cuentaprueba: la IA tiene una respuesta");
+    expect(send.slack.mock.calls[0][0]).not.toContain("gustaría");
     const [turn] = await turns();
     expect(turn.status).toBe("REVIEW");
     await state.db.aiTurn.update({ where: { id: turn.id }, data: { status: "APPROVED", reply: "Cambiado por mí" } });
@@ -242,8 +243,10 @@ describe.skipIf(!DATABASE_URL)("the AI in a conversation, on a real Postgres", (
     answers = [{ action: "reply", message: "Son 99 euros" }];
     await due();
     expect(sent()).toEqual([]);
-    expect((await turns())[0]).toMatchObject({ status: "REVIEW" });
-    expect(send.slack.mock.calls[0][0]).toContain("99 euros");
+    const [turn] = await turns();
+    expect(turn.status).toBe("REVIEW");
+    expect(turn.warning).toContain("99");
+    expect(send.slack).toHaveBeenCalledOnce();
   });
 
   it("forgets an answer when they write again meanwhile", async () => {

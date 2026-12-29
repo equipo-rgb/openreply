@@ -56,6 +56,14 @@ describe("what the AI may say", () => {
     expect(findProblem("Son 500 euros", "reply", knowledge.about)).toContain("500");
     expect(findProblem("Cuesta 1200€ y dura 4 semanas", "reply", knowledge.about)).toBeNull();
     expect(findProblem("Tengo 2 preguntas para ti", "reply", "")).toBeNull();
+    expect(findProblem("No, no hace falta saber programar. ¿A qué te dedicas?", "reply", "")).toBeNull();
+  });
+  it.each([
+    "Entra en miweb.xyz", "Entra en miweb．com", "Es miweb punto com", "Escribe a @otracuenta", "Llama al 600 11 22 33",
+    "Son cien euros", "Son 4 euros", "Te lo dejo en 30 libras", "Tienes garantía", "Te lo doy gratis", "Tienes un descuento",
+    "Quedan 3 plazas", "Lo tienes en 24 horas",
+  ])("asks before sending «%s»", (message) => {
+    expect(findProblem(message, "reply", knowledge.about)).not.toBeNull();
     expect(findProblem("", "reply", "")).not.toBeNull();
     expect(findProblem("", "exit", "")).toBeNull();
   });
@@ -138,14 +146,10 @@ describe("contacts", () => {
 });
 
 describe("the Slack notice of proposals", () => {
-  it("says who and what, and where to approve it", () => {
+  it("says how many and where, never what was written", () => {
     expect(textoPropuestas([], "https://x.test")).toBeNull();
-    const text = textoPropuestas(
-      [{ cuenta: "cuentaprueba", persona: "laura", respuesta: "¿Qué buscas? <!channel>", motivo: null, aviso: "Lleva un enlace o un correo" }],
-      "https://x.test"
-    );
-    expect(text).toContain("@laura");
+    const text = textoPropuestas(["cuentaprueba", "cuentaprueba"], "https://x.test");
+    expect(text).toContain("@cuentaprueba: la IA tiene 2 respuestas");
     expect(text).toContain("https://x.test/ai");
-    expect(text).not.toContain("<!channel>");
   });
 });
