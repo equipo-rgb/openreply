@@ -174,7 +174,7 @@ describe("what a conversation finds out", () => {
       box, [], { model: "claude-sonnet-5-6", about: "", faq: "", voice: "", never: "" }
     );
     const texts = simulate([box], [], [decision], "laura").lines.map((line) => line.text);
-    expect(texts).toContain("Apunta: Ciudad, Málaga");
+    expect(texts).toContain("Apunta en «Ciudad»: Málaga");
     expect(texts.some((text) => text.includes("¿Hay parking?"))).toBe(true);
     expect(texts.at(-1)).toBe("Si no contesta en 3 horas, le escribe una vez: «Sigues por ahi, laura?»");
     // Nobody chases whoever got no answer on purpose.

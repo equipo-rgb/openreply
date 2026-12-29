@@ -1,6 +1,7 @@
 {
   " (capped at {count})": " (máximo {count})",
   "% CTR": "% CTR",
+  "(button tap)": "(ha pulsado un botón)",
   "(no text)": "(sin texto)",
   "(optional)": "(opcional)",
   "+ Add A Link": "+ Añadir un enlace",

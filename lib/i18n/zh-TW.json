@@ -1,6 +1,7 @@
 {
   " (capped at {count})": "（最多顯示 {count} 則）",
   "% CTR": "% 點擊率",
+  "(button tap)": "（點擊按鈕）",
   "(no text)": "（無文字內容）",
   "(optional)": "（選填）",
   "+ Add A Link": "+ 新增連結",

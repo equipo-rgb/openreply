@@ -193,7 +193,7 @@ export default function LogsPage() {
                       </span>
                     </td>
                     <td className="px-4 py-5 max-w-[200px] sm:px-6">
-                      <span className="text-muted truncate block">{log.commentText}</span>
+                      <span className="text-muted truncate block">{log.commentText === "(button tap)" ? t("(button tap)") : log.commentText}</span>
                     </td>
                     <td className="px-4 py-5 sm:px-6">
                       <span className="text-muted">{log.automation.name}</span>

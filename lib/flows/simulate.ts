@@ -69,7 +69,7 @@ export function simulate(
         const message = held ? goodbye : decision.message;
         if (message) lines.push({ from: "account", text: message });
         const { learned, unknown, interest } = decision;
-        if (learned.length > 0) note(`Apunta: ${learned.map(({ name, value }) => `${name}, ${value}`).join(" · ")}`);
+        if (learned.length > 0) note(`Apunta en ${learned.map(({ name, value }) => `«${name}»: ${value}`).join(" · ")}`);
         if (unknown) note(`No sabe contestar a «${unknown}». Te lo guarda en la página IA para que se lo expliques.`);
         if (interest && (decision.action === "exit" || decision.action === "person")) note(`Interés: ${LEVEL_NAMES[interest.level].toLowerCase()}. ${interest.why}`);
         if (decision.warning && !held) note(`Esto esperaría tu visto bueno. ${decision.warning}.`);

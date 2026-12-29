@@ -211,7 +211,7 @@ export default function DiagnosticsPage() {
                     <StatusBadge status={item.status} />
                   </div>
                   <p className="mt-1 truncate text-xs text-muted">
-                    {item.commentText}
+                    {item.commentText === "(button tap)" ? t("(button tap)") : item.commentText}
                   </p>
                   {item.errorMessage && (
                     <p className="mt-1 text-xs text-error">{item.errorMessage}</p>
