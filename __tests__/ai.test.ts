@@ -72,6 +72,9 @@ describe("what the AI may say", () => {
       "Solo cuesta arrancar",
       "Lo que cuesta llevar es muy poco",
       "Cuesta empezar muy poquito",
+      "Es un sistema que cuesta mantener, una miseria",
+      "Es un curso que cuesta seguir: dos cafes",
+      "Es un hueco que cuesta llenar, un café al mes",
     ])
       expect(findProblem(claim, "reply", ""), claim).toContain("no son tuyas");
     expect(findProblem("Siendo dos, uno entra sin nada", "reply", "")).toContain("dinero");

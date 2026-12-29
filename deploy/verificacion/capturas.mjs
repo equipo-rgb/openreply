@@ -20,7 +20,7 @@ if (ids.conIa)
 if (ids.conAudio)
   Object.assign(PANTALLAS, { "conversacion-audio": `/flows/${ids.conAudio}`, "conversacion-historia": `/flows/${ids.deHistoria}` });
 if (ids.habla) PANTALLAS["contacto-audio"] = `/contacts/a1/${ids.habla}`;
-if (ids.plan) Object.assign(PANTALLAS, { formularios: "/forms", "contacto-plan": "/contacts/a1/persona_f1" });
+if (ids.plan) Object.assign(PANTALLAS, { formularios: "/forms", "contacto-plan": "/contacts/a1/persona_p1" });
 // Lo que ve la gente en su móvil, sin sesión.
 const PUBLICAS = ids.plan ? { "plan-reservado": `/plan/${ids.plan}`, "plan-sin-llamada": `/plan/${ids.planOtro}`, "plan-empezar": `/plan/${ids.planNuevo}` } : {};
 // Con un micrófono de mentira que pita, para grabar de verdad en el editor.

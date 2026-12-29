@@ -27,10 +27,11 @@ export const MAX_AUDIO_SECONDS = 120;
 const next = z.string().min(1).nullable();
 const title = z.string().trim().min(1, "Falta el texto de un botón").max(MAX_BUTTON_TITLE);
 
+/** Without https only the forms of an OpenReply running on this very computer. */
 const url = z
   .url("Hay un enlace que no es una dirección válida")
   .max(2000)
-  .refine((value) => value.startsWith("https://"), "Los enlaces tienen que empezar por https://");
+  .refine((value) => value.startsWith("https://") || value.startsWith("http://localhost:3000/f/"), "Los enlaces tienen que empezar por https://");
 /** Where its box sits on the canvas, once someone has moved it. */
 const at = z.object({ x: z.number(), y: z.number() }).optional();
 /** Put on everyone who gets to the box. */

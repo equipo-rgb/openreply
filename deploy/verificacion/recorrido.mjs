@@ -695,7 +695,7 @@ async function formularios() {
   const { secret } = (await web(`/api/forms/${id}`, "PATCH", { newCalendarSecret: true })).data;
   const flujo = await web("/api/flows", "POST", {
     instagramAccountId: "a1", name: "Con formulario", trigger: "KEYWORD", keywords: ["MIPLAN"], wholeWordMatch: true,
-    steps: [{ id: "p", type: "question", text: "Te preparo un plan?", saveAs: "Plan", options: [{ title: "Hacer mi plan", url: `${BASE}/f/${id}`, next: null }], next: null }],
+    steps: [{ id: "p", type: "question", text: "Te preparo un plan?", saveAs: "Plan", options: [{ title: "Hacer mi plan", url: `http://localhost:3000/f/${id}`, next: null }], next: null }],
   });
   assert.equal(flujo.estado, 201, JSON.stringify(flujo));
   await web(`/api/flows/${flujo.data.id}`, "PATCH", { isActive: true });
@@ -710,7 +710,7 @@ async function formularios() {
     return una.split("/").at(-1);
   };
   const respuestas = { negocio: "Una clínica dental", horas: "De 5 a 10", herramientas: ["WhatsApp", "Dentalink"], cuando: "Cuanto antes", nombre: "Laura Gil", correo: "laura@ejemplo.test" };
-  const token = await abrir("persona_f1");
+  const token = await abrir("persona_p1");
   const suyo = `/api/plan/${token}`;
   assert.equal((await fetch(`${BASE}/plan/${token}`)).status, 200);
   assert.equal((await web(suyo, "PUT", { answers: { negocio: "Una clínica dental" } })).estado, 200);
@@ -734,15 +734,15 @@ async function formularios() {
   assert.equal((await web(`/api/forms/${id}/calendar`, "POST", aviso, { "x-cal-signature-256": "0".repeat(64) })).estado, 401);
   assert.equal((await web(`/api/forms/${id}/calendar`, "POST", aviso, { "x-cal-signature-256": firma })).estado, 200);
   assert.ok((await web(suyo)).data.next.bookedFor);
-  const mira = await abrir("persona_f2");
+  const mira = await abrir("persona_p2");
   assert.equal((await web(`/api/plan/${mira}`, "POST", { answers: { ...respuestas, nombre: "Andrés", cuando: "Solo estoy mirando" }, accepted: true, marketing: false })).estado, 200);
   assert.equal((await hasta(async () => { const { data } = await web(`/api/plan/${mira}`); return data.status === "READY" && data; }, "el segundo plan")).next.kind, "link");
-  const nuevo = await abrir("persona_f3");
-  await q(`update "FlowRun" set "contactName"=case "contactId" when 'persona_f1' then 'laura.dental' when 'persona_f2' then 'andres.reformas' else 'nuria.fisio' end where "contactId" like 'persona_f_'`);
-  await q(`update "LeadResponse" set "contactName"=case "contactId" when 'persona_f1' then 'laura.dental' when 'persona_f2' then 'andres.reformas' else 'nuria.fisio' end`);
+  const nuevo = await abrir("persona_p3");
+  await q(`update "FlowRun" set "contactName"=case "contactId" when 'persona_p1' then 'laura.dental' when 'persona_p2' then 'andres.reformas' else 'nuria.fisio' end where "contactId" like 'persona_p_'`);
+  await q(`update "LeadResponse" set "contactName"=case "contactId" when 'persona_p1' then 'laura.dental' when 'persona_p2' then 'andres.reformas' else 'nuria.fisio' end`);
   const { data: panel } = await web("/api/forms");
   assert.deepEqual(panel[0].counts, { opened: 3, finished: 2, fit: 1, booked: 1 });
-  assert.match(JSON.stringify((await web("/api/contacts/a1/persona_f1")).data), /Que ninguna cita/);
+  assert.match(JSON.stringify((await web("/api/contacts/a1/persona_p1")).data), /Que ninguna cita/);
   await web(`/api/flows/${flujo.data.id}`, "PATCH", { isActive: false });
   await web(`/api/forms/${id}`, "PATCH", { isActive: false });
   assert.equal((await web(`/api/plan/${nuevo}`)).data.status, "CLOSED", "apagado no se puede empezar");

@@ -144,14 +144,9 @@ const NOT_FRENCH = /ñ|(?<!\p{L})(?:cómo|como|ha|han|hay|para|por|los|ahora|cua
 const SPANISH =
   /[ñ¿¡]|(?<!\p{L})(?:que|qué|de|del|el|la|los|las|en|es|un|una|lo|te|tu|tú|sin|problema|para|por|con|si|sí|ya|más|cómo|gracias|hola|genial|guay|vale|perfecto|claro|bueno|puedes|puedo|quieres|tienes|eres|eso|esto|está|son|va|hace|falta|no|me|a|y|o|al|le|se|como|cuando|donde|habeis|habéis|has|he|pero|algo|ni|muy|todo|puede|pueden|podemos|bastante|principio|mucho|mucha|poco|alguien|así|asi|entonces|estar|tener|hacer|empezar|aprender|trabajo|negocio|tienda|tarea|tareas|pues|vamos|cuenta|gusta|gustaría|gustaria|prefieres|probado|todavía|todavia|siempre|después|despues|luego|otro|otra|hemos|aunque|mismo|misma|días|dia|día|tiempo|aún|sigue|sigues|llevas|dices|usas|haces|ahora|aqui|aquí|porque|tengo|tiene|estoy|estas|estás|esta|soy|hay|nos|os|cual|cuál|quien|quién|veces|tambien|también|buenas|dime|cuentame|cuéntame|mira|hasta|desde|este|ese|necesito|necesitas|necesita|saber|sabes|tranqui|tranquilo|tranquila|quiero|quiere|queréis|quereis|enseño|enseñarte|miro|mirarlo|escribo|escribes|escríbeme|escribeme|contarme|ayudo|ayudar|ayudarte|empiezo|empieza|empezamos|empresa|primero|mejor|buena|buenos|mañana|semana|enlace|dedicas|dedica|dedicáis|dedicais|llamas|vídeos|videos|nada|nunca|normal|código|codigo|programar)(?!\p{L})/giu;
 
-/** «Tengo 2 preguntas»: says nothing about what is on offer. */
-const HARMLESS = /(?<![\p{L}\p{N}.,])(?:[1-9]|dos|tres)\s+(?:preguntas?|cosas?|cositas?|opciones)(?!\p{L})/giu;
-/** «Un hueco que cuesta llenar» talks about effort. Only with a noun before it and nothing after. */
-const EFFORT =
-  /(?<!\p{L})(?:un|una|unos|unas)\s+\p{L}+\s+que\s+cuestan?\s+(?:llenar|contestar|responder|encontrar|organizar|seguir|mantener|sacar|llevar|cuadrar|recuperar)(?=\s*(?:[.,;:!?…]|$))/giu;
-/** With any of these the same words can be about the price: «apenas», «menos que», «lo mismo». Without accents. */
-const PLAYS_DOWN =
-  /(?<!\p{L})(?:no|ni|nada|nadie|nunca|jamas|tampoco|apenas|casi|sin|cero|solo|solamente|poco|poca|poquito|menos|mas|mismo|misma|igual|tan|tanto|como|cambio)(?!\p{L})/iu;
+/** «Tengo 2 preguntas» and a gap in someone's diary: neither says anything about what is on offer. */
+const HARMLESS =
+  /(?<![\p{L}\p{N}.,])(?:[1-9]|dos|tres)\s+(?:preguntas?|cosas?|cositas?|opciones)(?!\p{L})|(?<!\p{L})huecos?\s+que\s+cuestan?\s+llenar(?=\s*[.!?…]*\s*$)/giu;
 /** Money, figures and promises: what only the owner can put into words. Without accents: see `fold`. */
 const SENSITIVE = [
   /[\p{N}\p{Sc}%]/u,
@@ -215,8 +210,7 @@ export function findProblem(message: string, action: Decision["action"], knowled
   const approved = statements(known);
   for (const sentence of sentences(text)) {
     if (approved.has(spoken(sentence))) continue;
-    const calm = sentence.replace(HARMLESS, " ");
-    const rest = fold(PLAYS_DOWN.test(fold(calm)) ? calm : calm.replace(EFFORT, " "));
+    const rest = fold(sentence.replace(HARMLESS, " "));
     if (SENSITIVE.some((pattern) => pattern.test(rest)))
       return `Habla de dinero, números o promesas con palabras que no son tuyas: «${sentence.trim().slice(0, 80)}»`;
     // The lists above only cover Spanish well, so anything else waits for a person.
