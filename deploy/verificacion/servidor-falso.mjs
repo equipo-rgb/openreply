@@ -20,7 +20,9 @@ const leer = (req) =>
 
 // Claude falso: decide por lo último que ha escrito la persona.
 function claude(req, url, cuerpo) {
-  if (req.headers["x-api-key"] !== "sk-ant-prueba")
+  // Desde su versión 1, la librería manda la clave en «authorization».
+  const clave = req.headers["x-api-key"] ?? req.headers.authorization?.replace(/^Bearer /, "");
+  if (clave !== "sk-ant-prueba")
     return [401, { type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } }];
   if (url.pathname.startsWith("/claude/v1/models/"))
     return [200, { type: "model", id: url.pathname.split("/").at(-1), display_name: "Falso", created_at: "2026-01-01T00:00:00Z" }];
