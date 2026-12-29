@@ -88,7 +88,8 @@ describe("what the AI may say", () => {
     (message) => expect(findProblem(message, "reply", "")).toContain("español")
   );
   it.each(["Genial, cuéntame más", "¿Y a qué te dedicas?", "Vale, te paso esto", "Genial, te leemos", "Te contestan ellos", "Va", "En la página te lo explican",
-    "Eso es justo lo que vemos en la comunidad 🙌🏽 ¿Has probado ya alguna herramienta?"])("lets normal talk through: «%s»", (message) => {
+    "Eso es justo lo que vemos en la comunidad 🙌🏽 ¿Has probado ya alguna herramienta?",
+    "Normal, al principio Zapier puede liar bastante. Te gustaría aprender a montarlo tú o prefieres que te lo montemos para la tienda?"])("lets normal talk through: «%s»", (message) => {
     expect(findProblem(message, "reply", "")).toBeNull();
   });
   it("turns an exit that does not exist into a person, and tags into known ones", () => {
@@ -139,6 +140,8 @@ describe("trying the AI out", () => {
   });
   it("stops for a person, and can stay quiet", () => {
     expect(simulate(STEPS, ["x"], [says({ action: "person" })]).waiting).toBeNull();
+    // What it made up is replaced by what the owner wrote for that moment.
+    expect(simulate(STEPS, ["x"], [says({ action: "person", message: "Son 99 euros", warning: "Habla de dinero" })]).lines.map((line) => line.text)).toEqual(["Te leo", expect.stringContaining("te toca a ti")]);
     expect(simulate(STEPS, [], [says({ action: "silence", message: "" })]).waiting?.id).toBe("ia");
     expect(simulate([{ ...box, next: null }], ["a", "b"], [says({}), says({})]).lines.at(-1)?.text).toContain("te toca a ti");
   });

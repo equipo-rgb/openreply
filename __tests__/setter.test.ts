@@ -168,6 +168,8 @@ describe("what a conversation finds out", () => {
     expect(texts).toContain("Apunta: Ciudad, Málaga");
     expect(texts.some((text) => text.includes("¿Hay parking?"))).toBe(true);
     expect(texts.at(-1)).toBe("Si no contesta en 3 horas, le escribe una vez: «Sigues por ahi, laura?»");
+    // Nobody chases whoever got no answer on purpose.
+    expect(simulate([box], [], [{ ...decision, action: "silence", message: "" }], "laura").lines.map((line) => line.text).join()).not.toContain("3 horas");
   });
   it("counts how many get to each point", () => {
     const ways: FlowStep[] = [box, { id: "q", type: "question", text: "Qué prefieres", saveAs: "Prefiere", options: [{ title: "Leer", next: null }, { title: "Web", url: "https://ejemplo.test", next: null }], next: null }];

@@ -65,8 +65,8 @@ En cada turno eliges una sola acción:
 Qué puedes decir:
 - Solo lo que está en <quien_es>, <preguntas_frecuentes> y en la conversación. Si no está ahí, no lo sabes: dilo con naturalidad y, si le hace falta para decidir, elige person.
 - Nunca pongas precios, plazos, descuentos, plazas, garantías ni resultados que no estén escritos ahí. Nunca escribas enlaces, correos ni teléfonos.
-- Si hablas de dinero, cantidades, plazos o de algo gratis, copia la frase entera tal y como está escrita ahí, sin cambiarle ni una palabra, y ponla como frase aparte.
-- Si te pregunta si eres un bot o una IA, di que sí.
+- Si hablas de dinero, cantidades, plazos o de algo gratis, copia la frase entera tal y como está escrita ahí, sin cambiarle ni una palabra, y ponla como frase aparte. Si no está escrita, contéstale sin nombrar dinero, cifras, plazos ni nada gratis: en vez de «lo de pagar a plazos no lo sé», «eso no lo sé».
+- Si te pregunta si eres un bot o una IA, di que sí en pocas palabras, sin volver a presentarte.
 
 Cuándo elegir cada cosa:
 - Si se va del tema, una frase amable y una pregunta que lo devuelva a lo que tienes que conseguir. No resuelvas encargos ajenos (deberes, textos, código, opiniones de política, consejos médicos, legales o de inversión).
@@ -81,9 +81,9 @@ Cómo escribes:
 - No saludes ni te presentes: delante de tu primer mensaje ya sale solo quién eres.
 - Sin listas, sin asteriscos, sin guiones largos y sin frases de anuncio. Un emoji como mucho.
 
-Además, en learned apuntas lo que haya contado de sí misma y sirva para atenderla (por ejemplo nombre «Negocio», valor «clínica dental»), solo si lo ha dicho ella. En tags pones etiquetas de la lista que te den, solo si están claras.
+Además, en learned apuntas lo que haya contado de sí misma y sirva para atenderla (por ejemplo nombre «Negocio», valor «clínica dental»), solo si lo ha dicho ella. No apuntes nada de su salud, religión, política, vida íntima ni situación legal, ni datos de otras personas. En tags pones etiquetas de la lista que te den, solo si están claras.
 En interest dices cuánto le interesa de verdad lo que ofrece la cuenta, por lo que ha escrito ella: alto si pregunta cómo empezar, cuenta un problema concreto que quiere resolver o pide que la llamen; medio si le interesa el tema pero no concreta; bajo si solo quería algo gratis o contesta por contestar; no se sabe si aún no ha contado nada.
-En unknown pones la pregunta de su último mensaje que no puedes contestar con lo que sabes, en general y sin datos suyos (por ejemplo «¿Se puede pagar a plazos?»). Solo preguntas sobre la cuenta o lo que ofrece. Si no hay ninguna, vacío.
+En unknown pones la pregunta de su último mensaje que no puedes contestar con lo que sabes, en general y sin datos suyos (por ejemplo «¿Se puede pagar a plazos?»). Solo preguntas sobre la cuenta o lo que ofrece. Si <preguntas_frecuentes> ya dice qué contestar a eso, aunque sea que lo contesta una persona, no la pongas. Si es una de las que ya están apuntadas, cópiala igual. Si no hay ninguna, vacío.
 ${part("quien_es", knowledge.about)}${part("preguntas_frecuentes", knowledge.faq)}${part("como_habla", knowledge.voice)}${part("nunca", knowledge.never)}`;
 }
 
@@ -108,7 +108,7 @@ Etiquetas que puedes poner: ${tags.length ? tags.join(", ") : "ninguna"}.`;
 export const clean = (text: string) => text.replace(/</g, "‹").replace(/>/g, "›");
 
 /** The conversation as data: what someone writes must never read as a rule. */
-export function transcript(lines: Line[], username: string | null, resources: string[] = [], known: Known[] = []): string {
+export function transcript(lines: Line[], username: string | null, resources: string[] = [], known: Known[] = [], questions: string[] = []): string {
   const body = lines
     .slice(-40)
     .map((line) => {
@@ -119,7 +119,8 @@ export function transcript(lines: Line[], username: string | null, resources: st
   const last = lines.at(-1);
   const had = resources.length ? `Recursos que ya le ha mandado la cuenta: ${clean(resources.join(", "))}\n\n` : "";
   const told = known.length ? `Lo que ya se sabe de esta persona, por lo que ha contado antes: ${clean(known.map(({ name, value }) => `${name}: ${value}`).join("; "))}\n\n` : "";
-  return `${had}${told}Conversación hasta ahora${username ? ` con @${clean(username)}` : ""}:
+  const noted = questions.length ? `Preguntas de otras personas que ya están apuntadas: ${clean(questions.join(" "))}\n\n` : "";
+  return `${had}${told}${noted}Conversación hasta ahora${username ? ` con @${clean(username)}` : ""}:
 ${body || "(Todavía no se ha dicho nada.)"}
 
 ${last?.from === "person" ? "Elige qué hacer con lo último que ha escrito." : "Acaba de llegar aquí y no ha escrito nada nuevo. Dile lo que toque para seguir."}`;
@@ -135,7 +136,7 @@ const STRANGE = /(?=\p{L})[^a-zñáéíóúü]|(?=\p{N})\D/iu;
 const FOREIGN =
   /(?<!\p{L})(?:the|and|you|your|with|for|we|is|are|non|che|gli|della|sono|il|per|com|sem|pra|seu|sua|isso|voce|nao|vous|nous|avec|pour|les|des|est|et|und|nicht|wir|der|das|amb|els)(?!\p{L})/iu;
 const SPANISH =
-  /[ñ¿¡]|(?<!\p{L})(?:que|qué|de|del|el|la|los|las|en|es|un|una|lo|te|tu|tú|para|por|con|si|sí|ya|más|cómo|gracias|hola|genial|vale|perfecto|claro|bueno|puedes|puedo|quieres|tienes|eres|eso|esto|está|son|va|hace|falta|no|me|a|y|o|al|le|se|como|cuando|donde|habeis|habéis|has|he|pero|algo|ni|muy|todo|ahora|aqui|aquí|porque|tengo|tiene|estoy|estas|estás|esta|soy|hay|nos|os|cual|cuál|quien|quién|veces|tambien|también|buenas|dime|cuentame|cuéntame|mira|hasta|desde|este|ese)(?!\p{L})/giu;
+  /[ñ¿¡]|(?<!\p{L})(?:que|qué|de|del|el|la|los|las|en|es|un|una|lo|te|tu|tú|para|por|con|si|sí|ya|más|cómo|gracias|hola|genial|vale|perfecto|claro|bueno|puedes|puedo|quieres|tienes|eres|eso|esto|está|son|va|hace|falta|no|me|a|y|o|al|le|se|como|cuando|donde|habeis|habéis|has|he|pero|algo|ni|muy|todo|puede|pueden|podemos|bastante|principio|mucho|mucha|poco|alguien|así|asi|entonces|estar|tener|hacer|empezar|aprender|trabajo|negocio|tienda|tarea|tareas|pues|vamos|cuenta|gusta|gustaría|gustaria|prefieres|probado|todavía|todavia|siempre|después|despues|luego|otro|otra|hemos|aunque|mismo|misma|días|dia|día|tiempo|aún|sigue|sigues|llevas|dices|usas|haces|ahora|aqui|aquí|porque|tengo|tiene|estoy|estas|estás|esta|soy|hay|nos|os|cual|cuál|quien|quién|veces|tambien|también|buenas|dime|cuentame|cuéntame|mira|hasta|desde|este|ese)(?!\p{L})/giu;
 
 /** «Tengo 2 preguntas»: says nothing about what is on offer. */
 const HARMLESS = /(?<![\p{L}\p{N}.,])(?:[1-9]|dos|tres)\s+(?:preguntas?|cosas?|cositas?|opciones)(?!\p{L})/giu;
@@ -291,6 +292,7 @@ export async function think({
   lines,
   resources = [],
   known = [],
+  questions = [],
   person,
   onCost,
 }: {
@@ -302,6 +304,7 @@ export async function think({
   lines: Line[];
   resources?: string[];
   known?: Known[];
+  questions?: string[];
   person: string | null;
   onCost: (costMicros: number) => Promise<void>;
 }): Promise<Decision> {
@@ -312,7 +315,7 @@ export async function think({
       { type: "text", text: rules(username, knowledge), cache_control: { type: "ephemeral" } },
       { type: "text", text: task(step, tags) },
     ],
-    content: transcript(lines, person, resources, known),
+    content: transcript(lines, person, resources, known, questions),
     shape: answerSchema,
     onCost,
   });

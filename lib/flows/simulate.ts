@@ -3,6 +3,7 @@ import type { Decision, Line } from "@/lib/ai/think";
 import { LEVEL_NAMES } from "@/lib/contacts/interest";
 import {
   audioText,
+  farewell,
   findStep,
   MAX_STEPS,
   nudgeOf,
@@ -62,12 +63,15 @@ export function simulate(
         }
         const decision = decided.shift();
         if (!decision) return stop({ thinking: box });
-        if (decision.message) lines.push({ from: "account", text: decision.message });
+        // Leaving it to a person never waits for approval: it goes with their own words.
+        const held = decision.action === "person" && decision.warning !== null;
+        const message = held ? farewell(steps, username) : decision.message;
+        if (message) lines.push({ from: "account", text: message });
         const { learned, unknown, interest } = decision;
         if (learned.length > 0) note(`Apunta: ${learned.map(({ name, value }) => `${name}, ${value}`).join(" · ")}`);
         if (unknown) note(`No sabe contestar a «${unknown}». Te lo guarda en la página IA para que se lo expliques.`);
         if (interest && (decision.action === "exit" || decision.action === "person")) note(`Interés: ${LEVEL_NAMES[interest.level].toLowerCase()}. ${interest.why}`);
-        if (decision.warning) note(`Esto esperaría tu visto bueno. ${decision.warning}.`);
+        if (decision.warning && !held) note(`Esto esperaría tu visto bueno. ${decision.warning}.`);
         if (decision.action === "person") {
           note(HANDED_OVER);
           return stop();
@@ -80,7 +84,7 @@ export function simulate(
         }
         if (decision.action === "silence") note("La IA no contesta a esto.");
         const reply = pending.shift();
-        if (reply === undefined) return wait(box);
+        if (reply === undefined) return decision.action === "reply" ? wait(box) : stop({ waiting: box });
         lines.push({ from: "person", text: reply });
       }
       if (next === null && lines.at(-1)?.text === HANDED_OVER) return stop();

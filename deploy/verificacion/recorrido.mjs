@@ -417,8 +417,8 @@ async function inteligencia(e) {
   assert.equal(ficha.contact.note, "Llamar el lunes");
   assert.ok(ficha.history.some((m) => m.kind === "said" && m.text === "tengo una empresa"));
   assert.equal((await web("/api/contacts/otra/persona_ia1")).estado, 404);
-  assert.equal((await web("/api/contacts/a1/persona_ia1", "PATCH", { interest: "LOW" })).data.interest.from, "owner");
-  assert.equal((await web("/api/contacts/a1/persona_ia1", "PATCH", { interest: null })).data.interest.level, "HIGH");
+  assert.equal((await web("/api/contacts/a1/persona_ia1", "PATCH", { interest: "LOW" })).data.contact.interest.from, "owner");
+  assert.equal((await web("/api/contacts/a1/persona_ia1", "PATCH", { interest: null })).data.contact.interest.level, "HIGH");
   assert.equal((await web("/api/contacts/a1/persona_ia1", "PATCH", { interest: "RARO" })).estado, 400);
   assert.deepEqual((await web("/api/contacts?interest=HIGH&q=clinica")).data.contacts.map((c) => c.id), ["persona_ia1"]);
   assert.equal((await web("/api/contacts?days=-7")).data.found, 0);

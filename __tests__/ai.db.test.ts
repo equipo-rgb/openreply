@@ -257,6 +257,21 @@ describe.skipIf(!DATABASE_URL)("the AI in a conversation, on a real Postgres", (
     expect((await turns())[0].status).toBe("SENT");
   });
 
+  it("leaves it to a person with the owner's words when its own cannot go out alone", async () => {
+    await write("empezar");
+    answers = [{ action: "person", message: "Lo de los 99 euros te lo miro yo" }];
+    await due();
+    expect(sent()).toEqual(["Te leo"]);
+    expect((await run()).status).toBe("HUMAN");
+    person = `persona_${++count}`;
+    await tune({ autoSend: false });
+    await write("empezar");
+    answers = [{ action: "person", message: "Te contesto yo" }];
+    await due();
+    expect(sent()).toHaveLength(1);
+    expect((await run()).status).toBe("HUMAN");
+  });
+
   it("holds back a made-up price even when it answers alone", async () => {
     await write("empezar");
     answers = [{ action: "reply", message: "Son 99 euros" }];
@@ -462,8 +477,14 @@ describe.skipIf(!DATABASE_URL)("the AI in a conversation, on a real Postgres", (
     expect(await answerQuestions("w1", question.ids, "¿Se puede pagar a plazos?", "Sí, en dos veces.")).toEqual({ added: "¿Se puede pagar a plazos? Sí, en dos veces." });
     expect((await state.db.aiSettings.findFirstOrThrow()).faq).toBe("¿Se puede pagar a plazos? Sí, en dos veces.");
     expect(await listQuestions("w1")).toEqual([]);
+    // Once discarded, nobody asking the same brings it back.
     await state.db.openQuestion.create({ data: { instagramAccountId: "a1", contactId: person, text: "¿Hay parking?" } });
     await discardQuestions("w1", (await listQuestions("w1"))[0].ids);
+    person = `persona_${++count}`;
+    await write("empezar");
+    answers = [{ action: "reply", message: "Eso te lo miro", unknown: "¿Hay parking?" }];
+    await due();
+    expect(asked.at(-1)!.messages[0].content).toContain("ya están apuntadas: ¿Hay parking? ");
     expect(await listQuestions("w1")).toEqual([]);
     // What the owner says wins, and can be taken back.
     await savePerson("a1", first, { interest: "LOW" });
@@ -487,7 +508,7 @@ describe.skipIf(!DATABASE_URL)("the AI in a conversation, on a real Postgres", (
     await openLink(id, "Mozilla/5.0 (iPhone) Instagram 400");
     await openLink(id, "Mozilla/5.0 (iPhone) Instagram 400");
     expect(await record()).toMatchObject({ clicks: 2, interest: { from: "signs" } });
-    expect((await record()).interest.why).toContain("Ha abierto 2 enlaces, ha abierto lo que le has ofrecido hablando");
+    expect((await record()).interest.why).toBe("Ha abierto lo que le has ofrecido hablando");
     expect((await readHistory("a1", person)).map((moment) => moment.text)).toContain("Abrió «Ver» (2 veces)");
     const results = await readResults("f1", parseSteps(STEPS)!);
     expect(results.opened).toBe(1);

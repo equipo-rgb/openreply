@@ -290,6 +290,12 @@ export function renderFlowText(text: string, username: string | null | undefined
     : text.replace(/[ ,]*@?\{username\}/gi, "").trim();
 }
 
+/** What the owner wrote for when it is their turn: safe to send whatever happened. */
+export function farewell(steps: FlowStep[], username: string | null | undefined): string {
+  const written = steps.find((step) => step.type === "handoff" && step.text.trim());
+  return written ? renderFlowText(written.text, username) : "";
+}
+
 const PAYLOAD = /^flow:([A-Za-z0-9_-]+):([A-Za-z0-9_-]+):(\d)$/;
 
 export function buildPayload(runId: string, stepId: string, option: number): string {

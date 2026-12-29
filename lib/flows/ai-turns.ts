@@ -15,7 +15,7 @@ import { sendDirectMessage } from "@/lib/instagram/provider";
 import { avisarPropuestas } from "@/lib/vigilancia/conversaciones";
 import { readNotes, tellApart } from "@/lib/voice/notes";
 import { queueTurn, readSaid } from "./ai-queue";
-import { findStep, openingLine, parseSteps, type AiStep } from "./definition";
+import { farewell, findStep, openingLine, parseSteps, type AiStep } from "./definition";
 import { whatTheyTold } from "./known";
 import { knownTags } from "./tags";
 import {
@@ -112,11 +112,12 @@ export async function handleAiTurn({ turnId, lastAttempt }: { turnId: string; la
   }
 
   // Saying nothing needs nobody's approval, and leaving it to a person already
-  // reaches them as a notice: then the goodbye is what is left out.
+  // reaches them as a notice: then the goodbye is the one they wrote, if any.
   let review = !autoSend || decision.warning !== null;
   if (decision.action === "silence") review = false;
   if (decision.action === "person" && review) {
-    decision = { ...decision, message: "", warning: null };
+    const goodbye = autoSend ? farewell(parseSteps(turn.run.steps) ?? [], turn.run.contactName) : "";
+    decision = { ...decision, message: goodbye, warning: null };
     review = false;
   }
   const saved = await prisma.aiTurn.updateMany({
@@ -148,9 +149,10 @@ async function noteDown({ instagramAccountId, contactId, run }: Turn, { interest
         data: { aiInterest: interest.level, aiInterestWhy: interest.why || null, aiInterestAt: new Date() },
       });
     if (!unknown) return;
-    const again = { instagramAccountId, contactId, text: unknown, closedAt: null };
-    if ((await prisma.openQuestion.count({ where: again })) === 0)
-      await prisma.openQuestion.create({ data: { ...again, contactName: run.contactName } });
+    // Not again once the owner has dealt with it, nor twice for the same person.
+    const same = { instagramAccountId, text: unknown };
+    const known = await prisma.openQuestion.count({ where: { ...same, OR: [{ contactId, closedAt: null }, { closedAt: { not: null } }] } });
+    if (known === 0) await prisma.openQuestion.create({ data: { ...same, contactId, contactName: run.contactName } });
   } catch (error) {
     // The person is waiting for the answer, not for these notes.
     console.warn("[AI] Could not note down what it found out:", String(error));
@@ -204,6 +206,7 @@ async function consider(turn: Turn, step: AiStep): Promise<{ decision: Decision;
     tags: await knownTags(instagramAccountId),
     lines: await readConversation(instagramAccountId, contactId),
     resources: await resourcesOf(instagramAccountId, contactId),
+    questions: await questionsOf(instagramAccountId),
     known: whatTheyTold(earlier.flatMap((other) => readAnswers(other.answers))).slice(-20),
     person: run.contactName,
     onCost: (cost) => recordSpend(instagramAccountId, cost),
@@ -212,6 +215,17 @@ async function consider(turn: Turn, step: AiStep): Promise<{ decision: Decision;
   if (decision.message && !recent.some((other) => other.reply))
     decision.message = introduce(settings.intro || defaults(run.instagramAccount.username).intro, decision.message);
   return { decision, autoSend: settings.autoSend };
+}
+
+/** The latest questions written down, answered or not, to call each by one name. */
+async function questionsOf(instagramAccountId: string) {
+  const rows = await prisma.openQuestion.findMany({
+    where: { instagramAccountId },
+    orderBy: { createdAt: "desc" },
+    take: 100,
+    select: { text: true },
+  });
+  return [...new Set(rows.map((row) => row.text))].slice(0, 25);
 }
 
 /** Names of the campaigns that have already sent them something. */
