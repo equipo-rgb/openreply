@@ -59,6 +59,16 @@ async function claude(req, url, cuerpo) {
   const { model, messages } = JSON.parse(cuerpo);
   const ultimo = messages[0].content.match(/<persona>[^<]*/g)?.at(-1) ?? "";
   const respuesta = { action: "reply", exit: 0, message: "¿Qué te gustaría montar?", learned: [], tags: [], reason: "Falta saber qué busca" };
+  // «No me llega»: elige el recurso cuya palabra ha escrito, o pregunta.
+  const recursos = messages[0].content.match(/^\d+\. .*$/gm);
+  if (messages[0].content.startsWith("Recursos:")) {
+    const elegido = recursos.findIndex((linea) => /Palabras: duo/.test(linea));
+    const dato = /duo/i.test(ultimo) ? { action: "send", resource: elegido + 1 } : { action: "ask", resource: 0 };
+    return [200, {
+      id: "msg_falso", type: "message", role: "assistant", model, stop_reason: "end_turn", stop_sequence: null,
+      content: [{ type: "text", text: JSON.stringify(dato) }], usage: { input_tokens: 900, output_tokens: 20 },
+    }];
+  }
   if (/empresa/.test(ultimo))
     Object.assign(respuesta, { action: "exit", exit: 2, message: "Genial, te leemos", learned: [{ name: "Negocio", value: "clínica dental" }], tags: ["Tiene empresa"] });
   if (/aprender/.test(ultimo)) Object.assign(respuesta, { action: "exit", exit: 1, message: "Vale, te paso esto" });

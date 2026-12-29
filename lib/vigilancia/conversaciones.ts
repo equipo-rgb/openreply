@@ -121,3 +121,34 @@ export async function avisarPropuestas() {
     data: { alertedAt: new Date() },
   });
 }
+
+/** Quien dice que no le ha llegado un recurso y no se ha podido resolver solo. */
+export function textoReenvios(lista: Array<{ cuenta: string; persona: string | null; motivo: string }>): string | null {
+  if (lista.length === 0) return null;
+  return [
+    "🔁 Dicen que no les ha llegado un recurso y hace falta que lo mires tú en Instagram:",
+    ...lista.map((r) => `   • ${r.persona ? `@${paraSlack(r.persona)}` : "alguien sin nombre visible"} a @${paraSlack(r.cuenta)}: ${paraSlack(r.motivo)}`),
+  ].join("\n");
+}
+
+export async function avisarReenvios() {
+  const pendientes = await prisma.resend.findMany({
+    where: { status: "PERSON", alertedAt: null },
+    include: { instagramAccount: { select: { username: true } } },
+    orderBy: { createdAt: "asc" },
+    take: 20,
+  });
+  const texto = textoReenvios(
+    pendientes.map((r) => ({ cuenta: r.instagramAccount.username, persona: r.contactName, motivo: r.reason ?? "" })),
+  );
+  if (!texto) return;
+  const envio = await avisarASlack(texto);
+  if (!envio.enviado) {
+    console.warn(`[vigilancia] ${pendientes.length} reenvíos sin avisar: ${envio.motivo}`);
+    return;
+  }
+  await prisma.resend.updateMany({
+    where: { id: { in: pendientes.map((r) => r.id) } },
+    data: { alertedAt: new Date() },
+  });
+}

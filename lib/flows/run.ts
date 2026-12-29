@@ -91,6 +91,10 @@ export function describe(error: unknown) {
     : "Unknown error";
 }
 
+/** Held until the transaction ends. */
+export const lockPerson = (tx: Tx, accountId: string, contactId: string) =>
+  tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`${accountId}:${contactId}`}, 0))`;
+
 /** One decision at a time per person, retried while another one is sending. */
 export async function decide(
   accountId: string,
@@ -99,7 +103,7 @@ export async function decide(
 ): Promise<Decision> {
   for (let attempt = 0; attempt < 20; attempt += 1) {
     const decision = await prisma.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`${accountId}:${contactId}`}, 0))`;
+      await lockPerson(tx, accountId, contactId);
       return choose(tx);
     });
     if (decision.kind !== "busy") return decision;

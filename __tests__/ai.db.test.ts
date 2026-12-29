@@ -21,7 +21,7 @@ const state = vi.hoisted(() => {
   process.env.ENCRYPTION_KEY ??= "0123456789abcdef".repeat(4);
   return {
     db: undefined as unknown as import("../app/generated/prisma/client").PrismaClient,
-    jobs: [] as Array<{ turnId: string; delay: number }>,
+    jobs: [] as Array<{ turnId: string; delay: number; resendId?: string }>,
     redis: new Map<string, string>(),
   };
 });
@@ -31,6 +31,7 @@ vi.mock("@/lib/db/client", () => ({ get prisma() { return state.db; } }));
 vi.mock("@/lib/ops/slack", () => ({ avisarASlack: send.slack }));
 vi.mock("@/lib/queue/client", () => ({
   AI_TURN_JOB_NAME: "ai-turn",
+  MESSAGE_JOB_NAME: "process-message",
   getDMQueue: () => ({
     add: async (_name: string, data: { turnId: string }, options: { delay: number }) => state.jobs.push({ ...data, delay: options.delay }),
   }),
@@ -56,6 +57,7 @@ import { pauseAfterHumanReplies } from "../lib/flows/human-reply";
 import { handleFlowMessage, readAnswers } from "../lib/flows/run";
 import { knownTags } from "../lib/flows/tags";
 import { RateLimitError } from "../lib/meta/client";
+import { openResend, QUESTION, settleResend, sweepResends } from "../lib/flows/resend";
 import { recipientTokens } from "../lib/tracking/server";
 
 const STEPS = [
@@ -374,5 +376,144 @@ describe.skipIf(!DATABASE_URL)("the AI in a conversation, on a real Postgres", (
     expect((await listContacts("w1", { accountId: "a1", personId: person }))[0].tags).toEqual([]);
     expect((await readHistory("a1", person)).map((moment) => moment.kind).sort()).toEqual(["asked", "asked", "asked", "opened"]);
     expect(await listContacts("otro")).toEqual([]);
+  });
+
+  describe("someone says a resource never arrived", () => {
+    const complain = (text: string, inputId = `mid_${++count}`) =>
+      openResend({ instagramAccountId: "ig", accountConnectionId: "a1", contactId: person, inputId, text });
+    const rows = () => state.db.resend.findMany({ where: { contactId: person }, orderBy: { createdAt: "asc" } });
+    async function settle() {
+      const last = (await rows()).at(-1)!;
+      if (last.status === "WAITING") await state.db.resend.update({ where: { id: last.id }, data: { dueAt: new Date() } });
+      return settleResend(last.id);
+    }
+    const campaign = (id: string, name: string, keywords: string[], dmMessage = name) =>
+      state.db.automation.create({
+        data: { id, name, keywords, dmMessage, workspaceId: "w1", instagramAccountId: "a1", postUrl: "", postId: id, isActive: true },
+      });
+    beforeEach(async () => {
+      await state.db.automation.deleteMany({});
+      await campaign("duo1", "Los 7 dúos · trial H2", ["DUO", "Dúo"], "Toda tuya");
+      await campaign("duo2", "Los 7 dúos", ["DUO", "Dúo"], "Toda tuya");
+      await campaign("excel", "Claude con Excel", ["CLAUDE"]);
+      await tune({ resend: true });
+    });
+    afterAll(() => state.db.automation.deleteMany({}));
+
+    it("does nothing while it is switched off, nor with other messages", async () => {
+      expect(await complain("hola que tal, quedamos mañana?")).toBe(false);
+      await tune({ resend: false });
+      expect(await complain("comenté DUO y no me llega nada")).toBe(false);
+      expect(await rows()).toEqual([]);
+    });
+
+    it("waits, sends the campaign the AI chose and says the same on a retry", async () => {
+      expect(await complain("comenté DUO y no me llega nada", "uno")).toBe(true);
+      expect(await complain("comenté DUO y no me llega nada", "uno")).toBe(true);
+      expect(state.jobs[0]).toMatchObject({ resendId: (await rows())[0].id });
+      expect(state.jobs[0].delay).toBeGreaterThan(40_000);
+      expect(await rows()).toHaveLength(1);
+      answers = [{ action: "send", resource: 2 } as Answer];
+      expect(await settle()).toEqual({ kind: "send", automationId: "duo2" });
+      expect(await settle()).toEqual({ kind: "send", automationId: "duo2" });
+      expect(asked).toHaveLength(1);
+      expect(asked[0].messages[0].content).toContain("comenté DUO");
+      // Both variants of the reel are one resource.
+      expect(asked[0].messages[0].content.match(/7 dúos/g)).toHaveLength(1);
+      expect(sent()).toEqual([]);
+    });
+
+    it("picks the variant of the reel where they commented", async () => {
+      await state.db.dmLog.create({
+        data: { workspaceId: "w1", automationId: "duo1", instagramAccountId: "a1", commenterId: person, commentText: "duo", commentId: `c_${person}`, status: "SENT" },
+      });
+      await tune({ claudeRuleId: null });
+      await complain("no me ha llegado");
+      expect(await settle()).toEqual({ kind: "send", automationId: "duo1" });
+      expect(asked).toEqual([]);
+    });
+
+    it("asks once and then uses the answer, without the word sounding like a complaint", async () => {
+      await complain("comenté en un video y nada");
+      answers = [{ action: "ask", resource: 0 } as Answer];
+      expect(await settle()).toBeNull();
+      expect(sent()).toEqual([QUESTION]);
+      expect(await complain("duo")).toBe(true);
+      answers = [{ action: "send", resource: 2 } as Answer];
+      expect(await settle()).toMatchObject({ kind: "send" });
+      expect(sent()).toHaveLength(1);
+    });
+
+    it("tells a person when asking did not help, and never asks twice", async () => {
+      await complain("comenté en un video y nada");
+      answers = [{ action: "ask", resource: 0 } as Answer, { action: "ask", resource: 0 } as Answer];
+      await settle();
+      await complain("pues el del otro día");
+      expect(await settle()).toBeNull();
+      expect(sent()).toHaveLength(1);
+      expect(send.slack).toHaveBeenCalledTimes(1);
+      expect(send.slack.mock.calls[0][0]).toContain("@laura");
+      expect((await rows())[0]).toMatchObject({ status: "PERSON", contactName: "laura" });
+      // Already told: neither a second notice nor an answer.
+      expect(await complain("sigue sin llegar")).toBe(true);
+      expect(await rows()).toHaveLength(1);
+    });
+
+    it("does not send the same one a third time", async () => {
+      answers = [{ action: "send", resource: 2 } as Answer, { action: "send", resource: 2 } as Answer];
+      await complain("no me llega lo de DUO");
+      await settle();
+      await complain("sigue sin llegarme, no me llega");
+      expect(await settle()).toBeNull();
+      expect(send.slack.mock.calls[0][0]).toContain("sigue sin llegarle");
+    });
+
+    it("leaves payments to a person without asking the AI", async () => {
+      await complain("he pagado y no me llega nada");
+      expect(await settle()).toBeNull();
+      expect(asked).toEqual([]);
+      expect(send.slack).toHaveBeenCalledTimes(1);
+    });
+
+    it("lets go of what was about something else", async () => {
+      await complain("no me llega el paquete", "otra");
+      answers = [{ action: "other", resource: 0 } as Answer];
+      expect(await settle()).toMatchObject({ kind: "pass", text: "no me llega el paquete" });
+      expect(sent()).toEqual([]);
+      expect(send.slack).not.toHaveBeenCalled();
+    });
+
+    it("works without the AI, and when the AI fails", async () => {
+      await complain("puse duo y no me llega");
+      answers = Array.from({ length: 5 }, () => ({ status: 400 }));
+      expect(await settle()).toEqual({ kind: "send", automationId: "duo2" });
+    });
+
+    it("stops when someone answers by hand first", async () => {
+      await complain("no me llega lo de DUO");
+      await state.db.flow.update({ where: { id: "f1" }, data: { isActive: false } });
+      await pauseAfterHumanReplies([{ instagramAccountId: "ig", contactId: person, text: "te lo paso yo" }], new Map([["ig", { id: "a1" }]]));
+      expect(await settle()).toBeNull();
+      expect(asked).toEqual([]);
+      expect(await complain("no me llega")).toBe(false);
+    });
+
+    it("leaves the starting word and the conversation alone", async () => {
+      await write("empezar");
+      await complain("no me llega lo de DUO");
+      expect(await complain("empezar")).toBe(false);
+      expect(await complain("y cuando es la clase?")).toBe(false);
+      expect(await rows()).toHaveLength(1);
+    });
+
+    it("reads together what comes while it waits, and finds lost jobs", async () => {
+      await complain("no me llega nada");
+      await complain("puse DUO");
+      expect((await rows())[0].said).toMatchObject([{ text: "no me llega nada" }, { text: "puse DUO" }]);
+      await state.db.resend.updateMany({ where: { contactId: person }, data: { dueAt: new Date(Date.now() - 120_000) } });
+      state.jobs = [];
+      await sweepResends();
+      expect(state.jobs.map((job) => job.resendId)).toContain((await rows())[0].id);
+    });
   });
 });

@@ -168,6 +168,7 @@ model InstagramAccount {
   flowContacts FlowContact[]
   flowRuns    FlowRun[]
   aiSettings  AiSettings?
+  resends     Resend[]
   aiUsage     AiUsage[]
 
   @@index([workspaceId])
@@ -239,6 +240,7 @@ model Automation {
   dmLogs           DmLog[]
   trackedLinks     TrackedLink[]
   linkClicks       LinkClick[]
+  resends            Resend[]
 
   @@index([workspaceId])
   @@index([instagramAccountId])
@@ -594,6 +596,8 @@ model AiSettings {
   maxDelaySeconds    Int      @default(150)
   maxPerPersonDay    Int      @default(12)
   dailyBudgetCents   Int      @default(100)
+  /// Sends a campaign's resource again to whoever says it never arrived.
+  resend             Boolean  @default(false)
   updatedAt          DateTime @updatedAt
 
   instagramAccount InstagramAccount @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
@@ -668,4 +672,42 @@ model AiTurn {
   @@index([runId, createdAt])
   @@index([status, dueAt])
   @@index([instagramAccountId, contactId])
+}
+
+enum ResendStatus {
+  /// Letting some time pass; more messages can still join it.
+  WAITING
+  /// Asked which word they wrote.
+  ASKED
+  SENT
+  /// Someone has to look at it.
+  PERSON
+  /// It was about something else: it goes on as any other message.
+  PASSED
+  CLOSED
+}
+
+/// Someone who says a resource never arrived, and what was done about it.
+model Resend {
+  id                 String       @id @default(cuid())
+  instagramAccountId String
+  contactId          String
+  contactName        String?
+  /// [{ id, text, at }]
+  said               Json         @default("[]")
+  status             ResendStatus @default(WAITING)
+  asked              Boolean      @default(false)
+  automationId       String?
+  /// Why a person has to look at it.
+  reason             String?
+  dueAt              DateTime
+  alertedAt          DateTime?
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+
+  instagramAccount InstagramAccount @relation(fields: [instagramAccountId], references: [id], onDelete: Cascade)
+  automation       Automation?      @relation(fields: [automationId], references: [id], onDelete: SetNull)
+
+  @@index([instagramAccountId, contactId, createdAt])
+  @@index([status, dueAt])
 }

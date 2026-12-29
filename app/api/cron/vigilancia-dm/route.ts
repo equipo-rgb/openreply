@@ -11,7 +11,7 @@ import {
 } from "@/lib/vigilancia/aviso";
 import { getRedisConnection } from "@/lib/queue/client";
 import { avisarASlack } from "@/lib/ops/slack";
-import { avisarConversacionesPendientes, avisarPropuestas, enviosFallidos } from "@/lib/vigilancia/conversaciones";
+import { avisarConversacionesPendientes, avisarPropuestas, avisarReenvios, enviosFallidos } from "@/lib/vigilancia/conversaciones";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -63,6 +63,7 @@ export async function GET(request: NextRequest) {
   // fallo, y no puede quedarse callado porque ya hubiera otro aviso igual.
   await avisarConversacionesPendientes();
   await avisarPropuestas();
+  await avisarReenvios();
 
   const haceMinutos = (minutos: number) => new Date(Date.now() - minutos * 60 * 1000);
   const parados = await prisma.dmLog.findMany({

@@ -4,6 +4,7 @@ import { reconcileComments } from "@/lib/polling/comment-reconciler";
 import { attachPendingNextReels } from "@/lib/automation/attach-next-reel";
 import { noteAutomaticTexts } from "@/lib/flows/human-reply";
 import { sweepAiTurns } from "@/lib/flows/ai-turns";
+import { sweepResends } from "@/lib/flows/resend";
 import { sweepFlows } from "@/lib/flows/run";
 import os from "node:os";
 
@@ -49,6 +50,7 @@ async function poll() {
   try {
     const welcomed = await sweepFlows();
     await sweepAiTurns();
+    await sweepResends();
     if (welcomed > 0) console.log(`[DM Worker] New followers welcomed: ${welcomed}`);
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown error";

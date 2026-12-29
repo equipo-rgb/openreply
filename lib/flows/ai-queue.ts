@@ -24,6 +24,20 @@ export interface OpenTurn {
   dueAt: Date;
 }
 
+/** Some while from now, never the same. */
+export function firstDue(settings: { minDelaySeconds: number; maxDelaySeconds: number } | null): Date {
+  const shortest = settings?.minDelaySeconds ?? 45;
+  const longest = Math.max(shortest, settings?.maxDelaySeconds ?? 150);
+  return new Date(Date.now() + (shortest + Math.random() * (longest - shortest)) * 1000);
+}
+
+/** The same wait once something else has been written. */
+export function laterDue(open: { dueAt: Date; createdAt: Date }): Date {
+  const now = Date.now();
+  const latest = Math.max(now, open.createdAt.getTime() + LONGEST_MS);
+  return new Date(Math.min(Math.max(open.dueAt.getTime(), now + SETTLE_MS), latest));
+}
+
 /** Null when that message had already been taken in. Call under the person's lock. */
 export async function openTurn(
   tx: Prisma.TransactionClient,
@@ -34,11 +48,9 @@ export async function openTurn(
   const turns = await tx.aiTurn.findMany({ where: { runId: run.id }, orderBy: { createdAt: "asc" } });
   if (said && turns.some((turn) => readSaid(turn.said).some((line) => line.id === said.id))) return null;
 
-  const now = Date.now();
   const open = turns.findLast((turn) => turn.status === "WAITING");
   if (open) {
-    const latest = Math.max(now, open.createdAt.getTime() + LONGEST_MS);
-    const dueAt = new Date(Math.min(Math.max(open.dueAt.getTime(), now + SETTLE_MS), latest));
+    const dueAt = laterDue(open);
     await tx.aiTurn.update({
       where: { id: open.id },
       data: { dueAt, ...(said ? { said: [...readSaid(open.said), said] } : {}) },
@@ -54,9 +66,7 @@ export async function openTurn(
     where: { instagramAccountId: run.instagramAccountId },
     select: { minDelaySeconds: true, maxDelaySeconds: true },
   });
-  const shortest = settings?.minDelaySeconds ?? 45;
-  const longest = Math.max(shortest, settings?.maxDelaySeconds ?? 150);
-  const dueAt = new Date(now + (shortest + Math.random() * (longest - shortest)) * 1000);
+  const dueAt = firstDue(settings);
   return tx.aiTurn.create({
     data: {
       runId: run.id,

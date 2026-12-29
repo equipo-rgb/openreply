@@ -126,6 +126,11 @@ vi.mock("@/lib/flows/run", () => ({
   handleFlowTap: async () => false,
 }));
 
+vi.mock("@/lib/flows/resend", () => ({
+  openResend: async () => false,
+  settleResend: async (id: string) => ({ kind: "send", automationId: id }),
+}));
+
 vi.mock("@/lib/ops/worker-health", () => ({
   recordWorkerAlert: vi.fn(),
 }));

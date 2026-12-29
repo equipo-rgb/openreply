@@ -344,6 +344,42 @@ async function inteligencia(e) {
   assert.equal((await web("/api/ai/turns")).data.length, 0);
   ok("avisa de que es una IA, retiene un precio inventado y acaba mandando el enlace fijo");
 
+  // «Comenté y no me llega nada»: apagado no hace nada; encendido, lo reenvía.
+  await falso("/__vaciar");
+  await escribir("persona_re1", "comenté DUO y no me llega nada", "re_0");
+  await espera(6000);
+  assert.equal((await textos()).length, 0, "apagado de serie");
+  const { settings: antes } = (await web("/api/ai/settings")).data[0];
+  assert.equal(antes.resend, false);
+  assert.equal((await web("/api/ai/settings", "PUT", { account: "a1", settings: { ...antes, intro: "Soy el asistente con IA de @cuentaprueba.", minDelaySeconds: 20, maxDelaySeconds: 20, resend: true } })).estado, 200);
+  await q(`update "AiSettings" set "minDelaySeconds"=3,"maxDelaySeconds"=4`);
+  const ensayo = await web("/api/ai/resend", "POST", { account: "a1", text: "comenté DUO y no me llega nada" });
+  assert.equal(ensayo.data.kind, "send");
+  assert.equal((await textos()).length, 0, "el ensayo no manda nada");
+  assert.equal((await fetch(`${BASE}/api/ai/resend`, { method: "POST", redirect: "manual" })).status, 401);
+  await Promise.all([1, 2, 3].map(() => escribir("persona_re1", "comenté DUO y no me llega nada", "re_1")));
+  await hasta(async () => (await textos()).length === 1, "recurso reenviado", 30_000);
+  await espera(4000);
+  const [reenvio, ...sobra] = (await enviados()).filter((l) => l.borde === "messages");
+  assert.equal(sobra.length, 0, "una sola vez");
+  assert.equal(reenvio.enviado.recipient.id, "persona_re1");
+  assert.deepEqual(reenvio.enviado.message.attachment.payload.buttons.map((b) => b.title), ["Uno", "Dos", "Tres"]);
+  await falso("/__vaciar");
+  await escribir("persona_re2", "comenté en tu vídeo y nada", "re_2");
+  await hasta(async () => (await textos()).length === 1, "pregunta por la palabra", 30_000);
+  assert.match((await textos())[0], /palabra pusiste/);
+  await escribir("persona_re2", "duo", "re_3");
+  await hasta(async () => (await textos()).length === 2, "recurso tras preguntar", 60_000);
+  assert.equal((await textos())[1], "Tres enlaces");
+  await falso("/__vaciar");
+  await escribir("persona_re1", "lo de DUO sigue sin llegar", "re_4");
+  await hasta(async () => (await q(`select status s from "Resend" where "contactId"='persona_re1' order by "createdAt" desc limit 1`))[0].s === "PERSON", "pasa a una persona", 30_000);
+  await escribir("persona_re3", "qué tal, te veo mañana", "re_5");
+  await espera(4000);
+  assert.equal((await textos()).length, 0);
+  ok("reenvía el recurso a quien dice que no le llega: una vez, preguntando si hace falta, y a la segunda avisa");
+  await q(`update "AiSettings" set resend=false`);
+
   await falso("/__vaciar");
   await escribir("persona_ia3", "hablamos", "ia_7");
   await hasta(async () => (await textos()).length === 1, "mensaje a la tercera", 30_000);

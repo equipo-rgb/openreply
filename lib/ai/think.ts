@@ -82,9 +82,11 @@ ${exits || "Ninguna. Conversa y, si hace falta, elige person."}
 Etiquetas que puedes poner: ${tags.length ? tags.join(", ") : "ninguna"}.`;
 }
 
+/** What someone writes can never open or close one of our marks. */
+export const clean = (text: string) => text.replace(/</g, "‹").replace(/>/g, "›");
+
 /** The conversation as data: what someone writes must never read as a rule. */
 export function transcript(lines: Line[], username: string | null, resources: string[] = []): string {
-  const clean = (text: string) => text.replace(/</g, "‹").replace(/>/g, "›");
   const body = lines
     .slice(-40)
     .map((line) => {
@@ -110,7 +112,7 @@ const STRANGE = /(?=\p{L})[^a-zñáéíóúü]|(?=\p{N})\D/iu;
 const FOREIGN =
   /(?<!\p{L})(?:the|and|you|your|with|for|we|is|are|non|che|gli|della|sono|il|per|com|sem|pra|seu|sua|isso|voce|nao|vous|nous|avec|pour|les|des|est|et|und|nicht|wir|der|das|amb|els)(?!\p{L})/iu;
 const SPANISH =
-  /[ñ¿¡]|(?<!\p{L})(?:que|qué|de|del|el|la|los|las|en|es|un|una|lo|te|tu|tú|para|por|con|si|sí|ya|más|cómo|gracias|hola|genial|vale|perfecto|claro|bueno|puedes|puedo|quieres|tienes|eres|eso|esto|está|son|va|hace|falta|no|me|a|y|o|al|le|se)(?!\p{L})/giu;
+  /[ñ¿¡]|(?<!\p{L})(?:que|qué|de|del|el|la|los|las|en|es|un|una|lo|te|tu|tú|para|por|con|si|sí|ya|más|cómo|gracias|hola|genial|vale|perfecto|claro|bueno|puedes|puedo|quieres|tienes|eres|eso|esto|está|son|va|hace|falta|no|me|a|y|o|al|le|se|como|cuando|donde|habeis|habéis|has|he|pero|algo|ni|muy|todo|ahora|aqui|aquí|porque|tengo|tiene|estoy|estas|estás|esta|soy|hay|nos|os|cual|cuál|quien|quién|veces|tambien|también|buenas|dime|cuentame|cuéntame|mira|hasta|desde|este|ese)(?!\p{L})/giu;
 
 /** «Tengo 2 preguntas»: says nothing about what is on offer. */
 const HARMLESS = /(?<![\p{L}\p{N}.,])(?:[1-9]|dos|tres)\s+(?:preguntas?|cosas?|cositas?|opciones)(?!\p{L})/giu;
@@ -195,40 +197,32 @@ export class NoAnswer extends Error {
   }
 }
 
-export async function think({
+/** One question to Claude, answered in the given shape. */
+export async function askClaude<T extends z.ZodType>({
   connection,
-  username,
-  knowledge,
-  step,
-  tags,
-  lines,
-  resources = [],
-  person,
+  model: wanted,
+  system,
+  content,
+  shape,
   onCost,
 }: {
   connection: Connection;
-  username: string;
-  knowledge: Knowledge;
-  step: Pick<AiStep, "text" | "options">;
-  tags: string[];
-  lines: Line[];
-  resources?: string[];
-  person: string | null;
+  model: string;
+  system: Anthropic.TextBlockParam[];
+  content: string;
+  shape: T;
   /** Called as soon as it is known, also when the answer turns out unusable. */
   onCost: (costMicros: number) => Promise<void>;
-}): Promise<Decision> {
-  const model = (knowledge.model in MODELS ? knowledge.model : "claude-sonnet-5-6") as ModelId;
+}): Promise<z.infer<T>> {
+  const model = (wanted in MODELS ? wanted : "claude-sonnet-5-6") as ModelId;
   let response: Anthropic.Message;
   try {
     response = await claudeFor(connection).messages.create({
       model,
       max_tokens: 4000,
-      output_config: { effort: "low", format: zodOutputFormat(answerSchema) },
-      system: [
-        { type: "text", text: rules(username, knowledge), cache_control: { type: "ephemeral" } },
-        { type: "text", text: task(step, tags) },
-      ],
-      messages: [{ role: "user", content: transcript(lines, person, resources) }],
+      output_config: { effort: "low", format: zodOutputFormat(shape) },
+      system,
+      messages: [{ role: "user", content }],
     });
   } catch (error) {
     if (isNotAllowed(error)) throw new NoAnswer("Claude ya no deja entrar a OpenReply. Vuelve a conectarlo en la página IA", true);
@@ -248,9 +242,44 @@ export async function think({
   } catch {
     throw new NoAnswer("La IA no ha sabido contestar", true);
   }
-  const parsed = answerSchema.safeParse(raw);
+  const parsed = shape.safeParse(raw);
   if (!parsed.success) throw new NoAnswer("La IA no ha sabido contestar", true);
-  return check(parsed.data, step, tags, knowledge);
+  return parsed.data;
+}
+
+export async function think({
+  connection,
+  username,
+  knowledge,
+  step,
+  tags,
+  lines,
+  resources = [],
+  person,
+  onCost,
+}: {
+  connection: Connection;
+  username: string;
+  knowledge: Knowledge;
+  step: Pick<AiStep, "text" | "options">;
+  tags: string[];
+  lines: Line[];
+  resources?: string[];
+  person: string | null;
+  onCost: (costMicros: number) => Promise<void>;
+}): Promise<Decision> {
+  const answer = await askClaude({
+    connection,
+    model: knowledge.model,
+    system: [
+      { type: "text", text: rules(username, knowledge), cache_control: { type: "ephemeral" } },
+      { type: "text", text: task(step, tags) },
+    ],
+    content: transcript(lines, person, resources),
+    shape: answerSchema,
+    onCost,
+  });
+  return check(answer, step, tags, knowledge);
 }
 
 export function check(

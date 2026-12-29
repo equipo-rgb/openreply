@@ -59,7 +59,7 @@ async function pauseAfterHumanReply(echo: EchoEvent, accountId: string | undefin
   const active = await prisma.flow.count({
     where: { instagramAccountId: accountId, isActive: true },
   });
-  if (active === 0) return;
+  if (active === 0 && !(await prisma.aiSettings.findFirst({ where: { instagramAccountId: accountId, resend: true } }))) return;
   if (
     echo.text &&
     (await getRedisConnection().exists(key(echo.instagramAccountId, echo.text))) > 0
@@ -81,6 +81,10 @@ async function pauseAfterHumanReply(echo: EchoEvent, accountId: string | undefin
   await prisma.aiTurn.updateMany({
     where: { ...who, status: { in: ["WAITING", "REVIEW"] } },
     data: { status: "DISCARDED" },
+  });
+  await prisma.resend.updateMany({
+    where: { ...who, status: { in: ["WAITING", "ASKED", "PERSON"] } },
+    data: { status: "CLOSED" },
   });
   await prisma.flowRun.updateMany({ where: { ...who, status: "HUMAN" }, data: { status: "DONE" } });
 }

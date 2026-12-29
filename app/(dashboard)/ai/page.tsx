@@ -171,6 +171,40 @@ function Copy({ label, value }: { label: string; value: string }) {
   );
 }
 
+function TryResend({ account }: { account: string }) {
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [answer, setAnswer] = useState<{ ok: boolean; text: string } | null>(null);
+
+  async function tryOut() {
+    setBusy(true);
+    setAnswer(null);
+    try {
+      const response = await fetch("/api/ai/resend", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ account, text }),
+      });
+      const payload = await response.json();
+      setAnswer({ ok: payload.success, text: payload.success ? payload.data.result : payload.error });
+    } catch {
+      setAnswer({ ok: false, text: "No se ha podido probar. Vuelve a intentarlo." });
+    }
+    setBusy(false);
+  }
+
+  return (
+    <form className="space-y-3 rounded-lg bg-surface-hover p-4" onSubmit={(event) => { event.preventDefault(); void tryOut(); }}>
+      <label className="flex flex-col gap-2">
+        <span className="ui-label">Pruébalo, no se manda nada</span>
+        <input className="ui-field" maxLength={2000} placeholder="Comenté en el vídeo y no me llega nada" value={text} onChange={(event) => setText(event.target.value)} />
+      </label>
+      <button className="ui-button" disabled={busy || !text.trim()} aria-busy={busy}>{busy ? "Mirando…" : "Ver qué haría"}</button>
+      {answer && <p role={answer.ok ? "status" : "alert"} className={`text-sm ${answer.ok ? "" : "text-error"}`}>{answer.text}</p>}
+    </form>
+  );
+}
+
 function AccountForm({ data, onSaved }: { data: AccountAi; onSaved: (data: AccountAi) => void }) {
   const [settings, setSettings] = useState(data.settings);
   const [pasted, setPasted] = useState("");
@@ -298,6 +332,23 @@ function AccountForm({ data, onSaved }: { data: AccountAi; onSaved: (data: Accou
             {MODEL_NAMES.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
           </select>
         </label>
+      </section>
+
+      <section className="panel space-y-5 rounded-xl p-5">
+        <h2 className="text-base font-medium">4. Si a alguien no le llega un recurso</h2>
+        <label className={`flex min-h-11 cursor-pointer items-start gap-3 rounded-lg border px-4 py-3 text-sm ${settings.resend ? "border-accent bg-accent/5" : "border-border"}`}>
+          <input type="checkbox" className="mt-1 accent-[var(--ui-accent)]" checked={settings.resend} onChange={(event) => set({ resend: event.target.checked })} />
+          <span>
+            <span className="font-medium">Mandárselo otra vez sin que yo haga nada</span>
+            <span className="mt-1 block text-xs text-muted">Cuando te escriben «comenté y no me llega nada», busca la campaña y le manda su mensaje tal como lo escribiste. Si pide seguirte, también lo pide aquí.</span>
+          </span>
+        </label>
+        <ul className="list-disc space-y-1 pl-5 text-sm text-muted">
+          <li>Si no sabe cuál es, le pregunta una vez qué palabra puso.</li>
+          <li>Te avisa por Slack si no lo encuentra, si ya se lo reenvió y sigue sin llegarle, o si está molesto o habla de un pago.</li>
+          <li>A los demás mensajes no les contesta.</li>
+        </ul>
+        <TryResend account={data.account.id} />
       </section>
 
       <div className="sticky bottom-3 flex flex-wrap items-center gap-3 rounded-xl border border-border-hover bg-[var(--ui-elevated)] p-3 shadow-2xl">

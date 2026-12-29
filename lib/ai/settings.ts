@@ -28,6 +28,7 @@ export const saveSettingsSchema = z
     maxDelaySeconds: z.number().int().min(20).max(3600, "Como mucho una hora"),
     maxPerPersonDay: z.number().int().min(1).max(50),
     dailyBudgetCents: z.number().int().min(1, "Pon al menos 1 céntimo al día").max(10_000),
+    resend: z.boolean(),
   })
   .refine((value) => value.minDelaySeconds <= value.maxDelaySeconds, {
     message: "El tiempo mínimo no puede ser mayor que el máximo",
@@ -51,6 +52,7 @@ export function defaults(username: string): AiSettingsInput {
     maxDelaySeconds: 150,
     maxPerPersonDay: 12,
     dailyBudgetCents: 100,
+    resend: false,
   };
 }
 

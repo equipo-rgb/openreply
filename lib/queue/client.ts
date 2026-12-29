@@ -78,6 +78,8 @@ export interface ProcessMessageJob {
   messageId: string;
   messageText: string;
   senderId: string;
+  /** Set when its wait is over (lib/flows/resend.ts). */
+  resendId?: string;
 }
 
 // The AI's next answer in a conversation (lib/flows/ai-turns.ts).

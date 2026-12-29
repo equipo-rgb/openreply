@@ -67,6 +67,7 @@ import { hashRecipientId } from "@/lib/tracking/server";
 
 import { ZernioApiError } from "@/lib/zernio/client";
 import { handleAiTurn } from "@/lib/flows/ai-turns";
+import { openResend, settleResend } from "@/lib/flows/resend";
 import { handleFlowMessage, handleFlowTap } from "@/lib/flows/run";
 
 const BACKOFF_DELAYS = [5 * 60 * 1000, 15 * 60 * 1000, 45 * 60 * 1000];
@@ -1478,25 +1479,48 @@ async function processFollowUp(job: Job<ProcessFollowUpJob>): Promise<void> {
  * Dedup is per inbound message id, so each message triggers at most one reply.
  */
 async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
-  const { instagramAccountId, messageId, messageText, senderId } = job.data;
+  const { instagramAccountId, messageId, senderId, resendId } = job.data;
+  let { messageText } = job.data;
+  let receivedAt = new Date(job.timestamp);
+
+  // D-IA: someone who says a resource never arrived waits a little first.
+  // Accounts without this switched on skip it untouched.
+  let resendOf: string | null = null;
+  if (resendId) {
+    const settled = await settleResend(resendId);
+    if (!settled) return;
+    if (settled.kind === "send") resendOf = settled.automationId;
+    else ({ text: messageText, receivedAt } = settled);
+  } else if (
+    await openResend({
+      instagramAccountId,
+      accountConnectionId: job.data.accountConnectionId,
+      contactId: senderId,
+      inputId: messageId,
+      text: messageText,
+    })
+  )
+    return;
 
   // D-IA: a conversation under way, or its starting word, goes before the
   // campaigns. Accounts without flows switched on skip this untouched.
-  const taken = await handleFlowMessage({
-    instagramAccountId,
-    accountConnectionId: job.data.accountConnectionId,
-    contactId: senderId,
-    inputId: messageId,
-    lastAttempt: isLastAttempt(job),
-    text: messageText,
-    receivedAt: new Date(job.timestamp),
-  });
+  const taken =
+    !resendOf &&
+    (await handleFlowMessage({
+      instagramAccountId,
+      accountConnectionId: job.data.accountConnectionId,
+      contactId: senderId,
+      inputId: messageId,
+      lastAttempt: isLastAttempt(job),
+      text: messageText,
+      receivedAt,
+    }));
   if (taken) return;
 
   const automations = await prisma.automation.findMany({
     where: {
       ...connectionScope(job.data),
-      dmTriggerEnabled: true,
+      ...(resendOf ? { id: resendOf } : { dmTriggerEnabled: true }),
       isActive: true,
       instagramAccount: { instagramId: instagramAccountId },
     },
@@ -1514,7 +1538,7 @@ async function processMessage(job: Job<ProcessMessageJob>): Promise<void> {
   const dedupeId = `dm:${messageId}`;
 
   for (const automation of automations) {
-    const matchResult = automation.matchAnyWord
+    const matchResult = automation.matchAnyWord || resendOf
       ? { matched: true, matchedKeyword: null }
       : matchKeywords(
           messageText,
